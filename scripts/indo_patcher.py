@@ -1,27 +1,34 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """
-Built-in Indonesian Subtitle Patcher for Kamen Rider: Memory of Heroes (CUSA17374)
+Built-in Indonesian Subtitle & In-Game Button Prompts Patcher
+for Kamen Rider: Memory of Heroes (CUSA17374)
 Pure-Python Unity 2017.4.40f1 SerializedFile Patcher (Zero External Dependencies)
 Project Lead: AO Zero | Community Partner: Bakka Sub (https://www.bakkasub.my.id)
 
-Safely patches Media/sharedassets0.assets MonoBehaviour localization tables:
-  - path_id 351: help_list     (tutorials, form/item help)
-  - path_id 353: menu_text     (UI menus, skills, descriptions, system text)
-  - path_id 358: mission_talk  (story & in-game dialogue subtitles)
-  - path_id 359: name_text     (character, Rider, form, and enemy names)
-
-Always maintains an untouched vanilla backup in bin/user/vanilla_backup/ so the
-user can toggle between Bahasa Indonesia (Bakka Sub) and Original (EN/JP) anytime.
+Safely patches Media/sharedassets0.assets from a single untouched vanilla backup:
+  1. Subtitle Localization (MonoBehaviour):
+     - path_id 351: help_list     (tutorials, form/item help)
+     - path_id 353: menu_text     (UI menus, skills, descriptions, system text)
+     - path_id 358: mission_talk  (story & in-game dialogue subtitles)
+     - path_id 359: name_text     (character, Rider, form, and enemy names)
+  2. In-Game Controller Button Prompts (PlayStation <-> Xbox):
+     - Texture2D StreamData swaps:
+       UI_Button✕ (30) <- UI_ButtonA (34)
+       UI_Button◯ (45) <- UI_ButtonB (27)
+       UI_Button□ (46) <- UI_ButtonX (47)
+       UI_Button△ (42) <- UI_ButtonY (21)
+     - Button prompt labels in help_list (351) & menu_text (353):
+       ✕/× -> A, ○/◯ -> B, □ -> X, △ -> Y, L1/R1 -> LB/RB, L2/R2 -> LT/RT, L3/R3 -> LS/RS
 """
 
-import os
-import json
-import struct
-import shutil
 import hashlib
+import json
+import os
+import re
+import shutil
+import struct
 from pathlib import Path
 from typing import Callable, Optional
-
 
 TARGET_REL = Path("Media") / "sharedassets0.assets"
 TEXT_PATH_IDS = {
@@ -30,6 +37,46 @@ TEXT_PATH_IDS = {
     358: "mission_talk",
     359: "name_text",
 }
+
+# Target PS4 Texture2D path_id -> Donor Xbox/ABXY Texture2D path_id in sharedassets0.assets
+XBOX_TEXTURE_SWAPS = {
+    30: 34,  # UI_Button✕ -> UI_ButtonA
+    45: 27,  # UI_Button◯ -> UI_ButtonB
+    46: 47,  # UI_Button□ -> UI_ButtonX
+    42: 21,  # UI_Button△ -> UI_ButtonY
+}
+
+_XBOX_TEXT_RULES = [
+    # Explicit PlayStation glyphs
+    (re.compile(r"✕"), "A"),
+    (re.compile(r"[◯○]"), "B"),
+    (re.compile(r"□"), "X"),
+    (re.compile(r"△"), "Y"),
+    # Multiplication sign '×' ONLY when used as Cross button prompt
+    (re.compile(r"(Tombol\s*)×", re.I), r"\1A"),
+    (re.compile(r"×(\s*button)", re.I), r"A\1"),
+    (re.compile(r"×(ボタン)"), r"A\1"),
+    (re.compile(r"【×】"), "【A】"),
+    # Shoulder, trigger & stick buttons
+    (re.compile(r"\bL1\b"), "LB"),
+    (re.compile(r"\bR1\b"), "RB"),
+    (re.compile(r"\bL2\b"), "LT"),
+    (re.compile(r"\bR2\b"), "RT"),
+    (re.compile(r"\bL3\b"), "LS"),
+    (re.compile(r"\bR3\b"), "RS"),
+    (re.compile(r"\bOPTIONS\s+button\b", re.I), "Menu button"),
+    (re.compile(r"\bTombol\s+OPTIONS\b", re.I), "Tombol Menu"),
+    (re.compile(r"\bTouch\s*pad\s+button\b", re.I), "View button"),
+]
+
+
+def _convert_text_to_xbox(text: str) -> str:
+    if not text:
+        return text
+    out = text
+    for pat, rep in _XBOX_TEXT_RULES:
+        out = pat.sub(rep, out)
+    return out
 
 
 def _sha256_file(path: Path) -> str:
@@ -57,7 +104,6 @@ def _read_u_str(buf: bytes, off: int):
 
 
 def _write_u_str(out: bytearray, s: str):
-    # Ensure no literal \n or \N slips into Unity text (must be real 0x0A newline)
     if "\\n" in s:
         s = s.replace("\\n", "\n")
     if "\\N" in s:
@@ -70,7 +116,17 @@ def _write_u_str(out: bytearray, s: str):
         out += b"\x00" * pad
 
 
-def _patch_kv5(buf: bytes, mapping: dict) -> tuple[bytes, int]:
+def _swap_tex2d_body(target_chunk: bytes, donor_chunk: bytes) -> bytes:
+    """Keep target Texture2D m_Name intact while copying donor Texture2D metadata/StreamData."""
+    t_name, t_off = _read_u_str(target_chunk, 0)
+    _d_name, d_off = _read_u_str(donor_chunk, 0)
+    out = bytearray()
+    _write_u_str(out, t_name)
+    out += donor_chunk[d_off:]
+    return bytes(out)
+
+
+def _patch_kv5(buf: bytes, mapping: dict, xbox_prompts: bool = False) -> tuple[bytes, int]:
     """Patch menu_text (353) or name_text (359): key + string[5]."""
     out = bytearray(buf[:28])
     name, off = _read_u_str(buf, 28)
@@ -88,9 +144,11 @@ def _patch_kv5(buf: bytes, mapping: dict) -> tuple[bytes, int]:
         for _ in range(lcnt):
             s, off = _read_u_str(buf, off)
             langs.append(s)
-        if len(langs) > 1 and key in mapping and mapping[key]:
+        if len(langs) > 1 and mapping and key in mapping and mapping[key]:
             langs[1] = mapping[key]
             replaced += 1
+        if xbox_prompts:
+            langs = [_convert_text_to_xbox(s) for s in langs]
         _write_u_str(out, key)
         out += struct.pack("<I", len(langs))
         for s in langs:
@@ -122,7 +180,7 @@ def _patch_mission_talk(buf: bytes, mapping: dict) -> tuple[bytes, int]:
         for _ in range(lcnt):
             s, off = _read_u_str(buf, off)
             langs.append(s)
-        if len(langs) > 1 and tid in mapping and mapping[tid]:
+        if len(langs) > 1 and mapping and tid in mapping and mapping[tid]:
             langs[1] = mapping[tid]
             replaced += 1
         _write_u_str(out, tid)
@@ -137,7 +195,7 @@ def _patch_mission_talk(buf: bytes, mapping: dict) -> tuple[bytes, int]:
     return bytes(out), replaced
 
 
-def _patch_help_list(buf: bytes, mapping: dict) -> tuple[bytes, int]:
+def _patch_help_list(buf: bytes, mapping: dict, xbox_prompts: bool = False) -> tuple[bytes, int]:
     """Patch help_list (351): hid + uint32 + uint32 + sub_array(skey + string[5])."""
     out = bytearray(buf[:28])
     name, off = _read_u_str(buf, 28)
@@ -164,9 +222,11 @@ def _patch_help_list(buf: bytes, mapping: dict) -> tuple[bytes, int]:
                 s, off = _read_u_str(buf, off)
                 langs.append(s)
             full_key = f"{hid}:{skey}"
-            if len(langs) > 1 and full_key in mapping and mapping[full_key]:
+            if len(langs) > 1 and mapping and full_key in mapping and mapping[full_key]:
                 langs[1] = mapping[full_key]
                 replaced += 1
+            if xbox_prompts:
+                langs = [_convert_text_to_xbox(s) for s in langs]
             _write_u_str(out, skey)
             out += struct.pack("<I", len(langs))
             for s in langs:
@@ -177,11 +237,8 @@ def _patch_help_list(buf: bytes, mapping: dict) -> tuple[bytes, int]:
     return bytes(out), replaced
 
 
-def _rebuild_unity_serialized_file(raw: bytes, patch_tables: dict) -> tuple[bytes, int]:
-    """
-    Parse Unity 2017.4 SerializedFile (v17), patch target MonoBehaviour objects,
-    and rebuild the object table + data block with updated byte_start / byte_size / file_size.
-    """
+def _rebuild_unity_serialized_file(raw: bytes, patch_tables: dict, xbox_prompts: bool = False) -> tuple[bytes, int]:
+    """Rebuild Unity 2017.4 SerializedFile (v17) with optional Indo text & Xbox button swaps."""
     metadata_size, file_size, version, data_offset = struct.unpack_from(">IIII", raw, 0)
     if version != 17:
         raise ValueError(f"Unsupported Unity SerializedFile version: {version} (expected 17)")
@@ -191,7 +248,6 @@ def _rebuild_unity_serialized_file(raw: bytes, patch_tables: dict) -> tuple[byte
     pos += 4
     fmt = "<" if endian == 0 else ">"
 
-    # unity_version string
     end_str = raw.index(b"\x00", pos)
     pos = end_str + 1
     target_platform, enable_type_tree = struct.unpack_from(fmt + "i?", raw, pos)
@@ -214,24 +270,24 @@ def _rebuild_unity_serialized_file(raw: bytes, patch_tables: dict) -> tuple[byte
     obj_table_start = _align4(pos)
 
     objects = []
+    by_pid = {}
     pos = obj_table_start
     for _ in range(obj_count):
         pos = _align4(pos)
         entry_off = pos
         path_id, byte_start, byte_size, type_id = struct.unpack_from(fmt + "qIII", raw, pos)
         pos += 20
-        objects.append({
+        item = {
             "entry_off": entry_off,
             "path_id": path_id,
             "byte_start": byte_start,
             "byte_size": byte_size,
             "type_id": type_id,
-        })
+        }
+        objects.append(item)
+        by_pid[path_id] = item
 
-    # Copy header + metadata verbatim (we will patch file_size and object entries in place)
     header_meta = bytearray(raw[:data_offset])
-
-    # Sort objects by original byte_start to preserve exact layout order
     ordered = sorted(range(len(objects)), key=lambda i: objects[i]["byte_start"])
     data_blob = bytearray()
     total_replaced = 0
@@ -242,21 +298,29 @@ def _rebuild_unity_serialized_file(raw: bytes, patch_tables: dict) -> tuple[byte
         orig_abs = data_offset + obj["byte_start"]
         chunk = raw[orig_abs:orig_abs + obj["byte_size"]]
 
+        if xbox_prompts and pid in XBOX_TEXTURE_SWAPS:
+            donor = by_pid.get(XBOX_TEXTURE_SWAPS[pid])
+            if donor:
+                d_abs = data_offset + donor["byte_start"]
+                d_chunk = raw[d_abs:d_abs + donor["byte_size"]]
+                chunk = _swap_tex2d_body(chunk, d_chunk)
+
         if pid in TEXT_PATH_IDS:
             table_name = TEXT_PATH_IDS[pid]
-            mapping = patch_tables.get(table_name, {})
-            if mapping:
+            mapping = (patch_tables or {}).get(table_name, {})
+            if mapping or (xbox_prompts and pid in (351, 353)):
                 if pid == 351:
-                    chunk, rep = _patch_help_list(chunk, mapping)
-                elif pid in (353, 359):
-                    chunk, rep = _patch_kv5(chunk, mapping)
-                elif pid == 358:
+                    chunk, rep = _patch_help_list(chunk, mapping, xbox_prompts=xbox_prompts)
+                elif pid == 353:
+                    chunk, rep = _patch_kv5(chunk, mapping, xbox_prompts=xbox_prompts)
+                elif pid == 359 and mapping:
+                    chunk, rep = _patch_kv5(chunk, mapping, xbox_prompts=False)
+                elif pid == 358 and mapping:
                     chunk, rep = _patch_mission_talk(chunk, mapping)
                 else:
                     rep = 0
                 total_replaced += rep
 
-        # Align each object in data block to 8 bytes (Unity 2017.4 standard)
         aligned_start = _align8(len(data_blob))
         if aligned_start > len(data_blob):
             data_blob += b"\x00" * (aligned_start - len(data_blob))
@@ -265,7 +329,6 @@ def _rebuild_unity_serialized_file(raw: bytes, patch_tables: dict) -> tuple[byte
         obj["new_byte_size"] = len(chunk)
         data_blob += chunk
 
-    # Patch ObjectInfo table in header_meta
     for obj in objects:
         struct.pack_into(
             fmt + "qIII",
@@ -316,15 +379,18 @@ def get_indo_patch_status(game_dir: Path, base_dir: Path, patches_dir: Path) -> 
             pass
 
     applied = False
+    prompt_style = "ps"
     if state_file.is_file():
         try:
             st = json.loads(state_file.read_text(encoding="utf-8"))
             applied = bool(st.get("applied", False))
+            prompt_style = st.get("prompt_style", "ps")
         except Exception:
             pass
 
     return {
         "applied": applied and target_file.is_file(),
+        "prompt_style": prompt_style if target_file.is_file() else "ps",
         "patch_available": patch_available,
         "game_found": target_file.is_file(),
         "backup_exists": backup_file.is_file(),
@@ -334,36 +400,83 @@ def get_indo_patch_status(game_dir: Path, base_dir: Path, patches_dir: Path) -> 
     }
 
 
-def apply_indo_patch(
+def sync_game_assets(
     game_dir: Path,
     base_dir: Path,
     patches_dir: Path,
+    indo_enabled: bool = False,
+    prompt_style: str = "ps",
     progress_cb: Optional[Callable[[str], None]] = None,
+    force: bool = False,
 ) -> dict:
+    """
+    Unified idempotent asset builder for Media/sharedassets0.assets.
+    Combines Indo Subtitle Patch (On/Off) + In-Game Button Prompts ('ps' or 'xbox')
+    from the single pristine vanilla backup.
+    """
     def log(msg: str):
         if progress_cb:
             progress_cb(msg)
 
     game_dir = Path(game_dir)
     base_dir = Path(base_dir)
-    patch_file = get_patch_file(patches_dir)
     target_file = game_dir / TARGET_REL
     backup_dir = get_backup_dir(base_dir)
     backup_file = backup_dir / TARGET_REL
     manifest_file = backup_dir / "vanilla_manifest.json"
     state_file = backup_dir / "patch_state.json"
 
-    if not target_file.is_file():
-        return {"success": False, "message": f"File game tidak ditemukan: {target_file}"}
-    if not patch_file.is_file():
-        return {"success": False, "message": f"File patch built-in tidak ditemukan: {patch_file}"}
+    want_indo = bool(indo_enabled)
+    want_style = "xbox" if str(prompt_style).lower() == "xbox" else "ps"
 
+    if not target_file.is_file():
+        return {"success": False, "applied": False, "prompt_style": "ps", "message": f"File game tidak ditemukan: {target_file}"}
+
+    # Fast-path: if patch_state already matches desired state and backup exists (or pure vanilla), skip I/O
+    if not force:
+        if state_file.is_file():
+            try:
+                st = json.loads(state_file.read_text(encoding="utf-8"))
+                if bool(st.get("applied", False)) == want_indo and st.get("prompt_style", "ps") == want_style:
+                    return {
+                        "success": True,
+                        "applied": want_indo,
+                        "prompt_style": want_style,
+                        "skipped": True,
+                        "message": "Asset state already synchronized.",
+                    }
+            except Exception:
+                pass
+        elif not want_indo and want_style == "ps":
+            return {
+                "success": True,
+                "applied": False,
+                "prompt_style": "ps",
+                "skipped": True,
+                "message": "Original vanilla assets active.",
+            }
+
+    # Pure vanilla restore when both Indo and Xbox prompts are OFF
+    if not want_indo and want_style == "ps":
+        if backup_file.is_file():
+            log("[PATCH] Mengembalikan sharedassets0.assets ke Original Vanilla (PS4)...")
+            tmp_target = target_file.with_suffix(".assets.tmp")
+            shutil.copy2(backup_file, tmp_target)
+            os.replace(tmp_target, target_file)
+        if state_file.parent.is_dir():
+            state_file.write_text(json.dumps({"applied": False, "prompt_style": "ps"}, indent=2), encoding="utf-8")
+        return {
+            "success": True,
+            "applied": False,
+            "prompt_style": "ps",
+            "message": "File game dikembalikan ke Original (EN/JP · Tombol PlayStation).",
+        }
+
+    # Ensure pristine vanilla backup exists before any modification
     backup_dir.mkdir(parents=True, exist_ok=True)
     backup_file.parent.mkdir(parents=True, exist_ok=True)
-
-    # 1. Create untouched vanilla backup ONCE
     if not backup_file.is_file():
-        log("[PATCH-ID] Membuat backup file original (vanilla) pertama kali...")
+        log("[PATCH] Membuat backup file original (vanilla) pertama kali...")
         tmp_bak = backup_file.with_suffix(".assets.tmp")
         shutil.copy2(target_file, tmp_bak)
         os.replace(tmp_bak, backup_file)
@@ -372,79 +485,73 @@ def apply_indo_patch(
             json.dumps({"target": str(TARGET_REL), "sha256": sha, "size": backup_file.stat().st_size}, indent=2),
             encoding="utf-8",
         )
-        log(f"[PATCH-ID] Backup vanilla aman tersimpan (SHA-256: {sha[:12]}...).")
 
-    # 2. Load patch dictionary
-    log("[PATCH-ID] Memuat kamus terjemahan Bahasa Indonesia (Bakka Sub x AO Zero)...")
-    patch_data = json.loads(patch_file.read_text(encoding="utf-8"))
-    tables = patch_data.get("tables", {})
-    version = patch_data.get("patch_version", "1.0.0")
+    tables = {}
+    version = "1.0.0"
+    if want_indo:
+        patch_file = get_patch_file(patches_dir)
+        if not patch_file.is_file():
+            return {"success": False, "applied": False, "prompt_style": want_style, "message": f"File patch tidak ditemukan: {patch_file}"}
+        patch_data = json.loads(patch_file.read_text(encoding="utf-8"))
+        tables = patch_data.get("tables", {})
+        version = patch_data.get("patch_version", "1.0.0")
 
-    # 3. Always patch from pristine vanilla backup (idempotent!)
-    log("[PATCH-ID] Menyuntikkan subtitle Bahasa Indonesia ke sharedassets0.assets...")
+    log(f"[PATCH] Menyusun sharedassets0.assets (Indo={'ON' if want_indo else 'OFF'}, Prompts={want_style.upper()})...")
     vanilla_raw = backup_file.read_bytes()
-    patched_raw, replaced_count = _rebuild_unity_serialized_file(vanilla_raw, tables)
+    patched_raw, replaced_count = _rebuild_unity_serialized_file(
+        vanilla_raw, tables, xbox_prompts=(want_style == "xbox")
+    )
 
-    # 4. Atomic write to game directory
     tmp_target = target_file.with_suffix(".assets.tmp")
     tmp_target.write_bytes(patched_raw)
     os.replace(tmp_target, target_file)
 
     state_file.write_text(
         json.dumps({
-            "applied": True,
+            "applied": want_indo,
+            "prompt_style": want_style,
             "version": version,
             "replaced_count": replaced_count,
         }, indent=2),
         encoding="utf-8",
     )
-    log(f"[PATCH-ID] Sukses! {replaced_count} baris teks & subtitle berhasil diterjemahkan ke Bahasa Indonesia.")
+
+    parts = []
+    if want_indo:
+        parts.append(f"Patch Bahasa Indonesia v{version} ({replaced_count} teks)")
+    else:
+        parts.append("Subtitle Original (EN/JP)")
+    parts.append("Tombol Xbox (ABXY)" if want_style == "xbox" else "Tombol PlayStation")
+    msg = "Aktif: " + " · ".join(parts)
+    log(f"[PATCH] {msg}")
     return {
         "success": True,
-        "applied": True,
+        "applied": want_indo,
+        "prompt_style": want_style,
         "replaced_count": replaced_count,
         "version": version,
-        "message": f"Patch Bahasa Indonesia v{version} aktif ({replaced_count} baris teks diterapkan)!",
+        "message": msg,
     }
+
+
+def apply_indo_patch(
+    game_dir: Path,
+    base_dir: Path,
+    patches_dir: Path,
+    progress_cb: Optional[Callable[[str], None]] = None,
+    prompt_style: Optional[str] = None,
+) -> dict:
+    if prompt_style is None:
+        prompt_style = get_indo_patch_status(game_dir, base_dir, patches_dir).get("prompt_style", "ps")
+    return sync_game_assets(game_dir, base_dir, patches_dir, indo_enabled=True, prompt_style=prompt_style, progress_cb=progress_cb, force=True)
 
 
 def restore_vanilla(
     game_dir: Path,
     base_dir: Path,
     progress_cb: Optional[Callable[[str], None]] = None,
+    patches_dir: Optional[Path] = None,
+    prompt_style: str = "ps",
 ) -> dict:
-    def log(msg: str):
-        if progress_cb:
-            progress_cb(msg)
-
-    game_dir = Path(game_dir)
-    base_dir = Path(base_dir)
-    target_file = game_dir / TARGET_REL
-    backup_dir = get_backup_dir(base_dir)
-    backup_file = backup_dir / TARGET_REL
-    state_file = backup_dir / "patch_state.json"
-
-    if not backup_file.is_file():
-        if state_file.is_file():
-            state_file.write_text(json.dumps({"applied": False}, indent=2), encoding="utf-8")
-        return {
-            "success": True,
-            "applied": False,
-            "message": "Game sudah dalam kondisi Original (EN/JP).",
-        }
-
-    if not target_file.parent.is_dir():
-        return {"success": False, "message": f"Folder Media game tidak ditemukan: {target_file.parent}"}
-
-    log("[PATCH-ID] Mengembalikan file game original (EN/JP) dari backup vanilla...")
-    tmp_target = target_file.with_suffix(".assets.tmp")
-    shutil.copy2(backup_file, tmp_target)
-    os.replace(tmp_target, target_file)
-
-    state_file.write_text(json.dumps({"applied": False}, indent=2), encoding="utf-8")
-    log("[PATCH-ID] File game berhasil dikembalikan ke Original (EN/JP) 100% utuh.")
-    return {
-        "success": True,
-        "applied": False,
-        "message": "Subtitle game berhasil dikembalikan ke Original (EN/JP).",
-    }
+    pdir = Path(patches_dir) if patches_dir else Path(base_dir) / "patches"
+    return sync_game_assets(game_dir, base_dir, pdir, indo_enabled=False, prompt_style=prompt_style, progress_cb=progress_cb, force=True)

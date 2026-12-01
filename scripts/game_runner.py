@@ -333,7 +333,7 @@ def sync_engine_config(
         except Exception as e:
             print(f"[ENGINE CONFIG] Warning: Could not sync config.json: {e}")
 
-def monitor_and_sync_game(proc, target_title="KAMEN RIDER: MEMORY OF HEROES - PC EDITION"):
+def monitor_and_sync_game(proc, target_title="KAMEN RIDER: MEMORY OF HEROES - PC EDITION", disable_auto_f7=False):
     """
     Zero-Touch Auto-Sync Engine:
     1. Monitors game window creation and sets clean window title.
@@ -405,11 +405,11 @@ def monitor_and_sync_game(proc, target_title="KAMEN RIDER: MEMORY OF HEROES - PC
         user32.SetForegroundWindow(target_hwnd)
         time.sleep(0.15)
 
-        # If a gamepad is active, do NOT send F7 (mouse-to-joystick)!
+        # If a gamepad is active (or user disabled auto F7), do NOT send F7 (mouse-to-joystick)!
         # F7 binds mouse delta to the right analog stick, which causes the mouse and physical
         # controller right thumbstick to battle and produce jerky/buggy camera rotation.
-        if has_controller:
-            print("[AUTO-SYNC] Physical Controller is active! Skipping auto Mouse Look (F7) to ensure smooth 360° controller camera without mouse conflict.")
+        if has_controller or disable_auto_f7:
+            print("[AUTO-SYNC] Controller mode active! Skipping auto Mouse Look (F7) for smooth 360° gamepad camera.")
             return
 
         if user32.GetForegroundWindow() != target_hwnd:
@@ -470,6 +470,7 @@ def launch_game(
     if not eboot.is_file():
         raise FileNotFoundError(f"File eboot.bin not found at: {eboot}")
 
+    disable_auto_f7 = str(extra_settings.pop("disable_auto_mouse_f7", False)).lower() == "true"
     # 1. Sync engine settings with performance enhancements
     mode = _resolve_display_mode(
         extra_settings.get("display_mode", ""),
@@ -503,6 +504,14 @@ def launch_game(
 
     env = dict(os.environ)
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    # Enable native SDL3 HIDAPI for DualShock 3, DualShock 4, and DualSense (USB & Bluetooth)
+    env.setdefault("SDL_JOYSTICK_HIDAPI", "1")
+    env.setdefault("SDL_JOYSTICK_HIDAPI_PS3", "1")
+    env.setdefault("SDL_JOYSTICK_HIDAPI_PS4", "1")
+    env.setdefault("SDL_JOYSTICK_HIDAPI_PS5", "1")
+    env.setdefault("SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE", "1")
+    env.setdefault("SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE", "1")
+    env.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
 
     # Prevent ANY console window from appearing and set High CPU Scheduling Priority
     CREATE_NO_WINDOW = 0x08000000
@@ -547,7 +556,7 @@ def launch_game(
     proc._kr_log_file = log_file
 
     # 3. Start auto-sync mouse and window title daemon
-    threading.Thread(target=monitor_and_sync_game, args=(proc,), daemon=True).start()
+    threading.Thread(target=monitor_and_sync_game, args=(proc, "KAMEN RIDER: MEMORY OF HEROES - PC EDITION", disable_auto_f7), daemon=True).start()
 
     # 4. Start real-time CPU/GPU/RAM/VRAM Perf HUD overlay if Detailed mode is selected
     if ov_mode == "detailed":

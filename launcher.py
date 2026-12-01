@@ -57,7 +57,7 @@ if (BUNDLE_DIR / "scripts").exists() and str(BUNDLE_DIR / "scripts") not in sys.
 from sfo_parser import get_game_info
 from pkg_installer import inspect_pkg, extract_and_merge_update
 from game_runner import launch_game, sync_engine_config, end_session
-from controller_manager import get_connected_controllers
+from controller_manager import get_connected_controllers, get_controllers_detailed
 from config_manager import load_launcher_config, save_launcher_config, load_keybinds, save_keybinds, DEFAULT_KEYBINDS
 import save_manager
 import trophy_manager
@@ -70,7 +70,7 @@ import perf_overlay
 import ctypes
 import urllib.request
 
-CURRENT_VERSION = "v1.3.2-PC-Native"
+CURRENT_VERSION = "v1.3.3-PC-Native"
 _HW_CACHE = None
 
 
@@ -207,9 +207,29 @@ class LauncherAPI:
         if rpc_enabled:
             self.rpc.set_launcher_status(CURRENT_VERSION)
 
+    def _resolve_active_prompt_style(self, controllers_detailed=None) -> str:
+        pref = str(self.ini_data.get("controller_prompt_style", "auto")).strip().lower()
+        if pref in ("ps", "xbox"):
+            return pref
+        dets = controllers_detailed if controllers_detailed is not None else get_controllers_detailed()
+        if any(c.get("type") == "ps" for c in dets):
+            return "ps"
+        if any(c.get("type") == "xbox" for c in dets):
+            return "xbox"
+        return "ps"
+
+    def refresh_controllers(self):
+        dets = get_controllers_detailed()
+        c_name = f"{dets[0]['name']} + Mouse & Keyboard Active" if dets else "Mouse & Keyboard Active (Default)"
+        return {
+            "gamepad": c_name,
+            "controllers": dets,
+            "effective_prompt_style": self._resolve_active_prompt_style(dets),
+        }
+
     def get_initial_data(self):
-        controllers = get_connected_controllers()
-        c_name = f"{controllers[0]} + Mouse & Keyboard Active" if controllers else "Mouse & Keyboard Active (Default)"
+        dets = get_controllers_detailed()
+        c_name = f"{dets[0]['name']} + Mouse & Keyboard Active" if dets else "Mouse & Keyboard Active (Default)"
         
         pkgs = []
         for p in BASE_DIR.glob("*.pkg"):
@@ -244,6 +264,9 @@ class LauncherAPI:
             "language": self.ini_data.get("language", "id"),
             "theme": self.ini_data.get("theme", "dark"),
             "indo_patch": self.ini_data.get("indo_patch", "false"),
+            "controller_prompt_style": self.ini_data.get("controller_prompt_style", "auto"),
+            "effective_prompt_style": self._resolve_active_prompt_style(dets),
+            "disable_auto_mouse_f7": self.ini_data.get("disable_auto_mouse_f7", "false"),
             "indo_patch_status": indo_patcher.get_indo_patch_status(self.game_dir, BASE_DIR, PATCHES_DIR),
             "session_stats": session_tracker.get_formatted_stats(BASE_DIR),
             "hardware": _detect_hardware_summary(),
@@ -251,6 +274,7 @@ class LauncherAPI:
             "player_name": self.ini_data.get("player_name", "AO Zero"),
             "app_ver": self.game_ver,
             "gamepad": c_name,
+            "controllers": dets,
             "detected_pkgs": pkgs,
             "saves": save_manager.get_save_slots(BASE_DIR),
             "backups": save_manager.list_backups(BASE_DIR),
@@ -283,8 +307,19 @@ class LauncherAPI:
             audio_volume=int(float(self.ini_data.get("audio_volume", "100"))),
             display_mode=self.ini_data.get("display_mode", "borderless"),
             fps_overlay_mode=self.ini_data.get("fps_overlay_mode", "fps"),
-            discord_rpc=rpc_enabled
+            discord_rpc=rpc_enabled,
         )
+
+        # Sync in-game button prompts (PS vs Xbox) & Indo patch state if game dump is present
+        if (self.game_dir / "Media" / "sharedassets0.assets").is_file():
+            want_indo = (str(self.ini_data.get("indo_patch", "false")).lower() == "true")
+            eff_style = self._resolve_active_prompt_style()
+            threading.Thread(
+                target=indo_patcher.sync_game_assets,
+                args=(self.game_dir, BASE_DIR, PATCHES_DIR, want_indo, eff_style),
+                daemon=True,
+            ).start()
+        return {"effective_prompt_style": self._resolve_active_prompt_style()}
 
     def browse_game_dir(self):
         global main_window
@@ -366,6 +401,7 @@ class LauncherAPI:
         display_mode = self.ini_data.get("display_mode", "borderless")
         fps_overlay_mode = self.ini_data.get("fps_overlay_mode", "fps")
         rpc_enabled = (str(self.ini_data.get("discord_rpc", "true")).lower() == "true")
+        disable_auto_f7 = (str(self.ini_data.get("disable_auto_mouse_f7", "false")).lower() == "true")
         aspect_ratio = self.ini_data.get("aspect_ratio", "16:9")
         vsync_mode = self.ini_data.get("vsync_mode", "Mailbox (Fastest / Unlocked)")
         compile_shaders_bg = (str(self.ini_data.get("compile_shaders_bg", "true")).lower() == "true")
@@ -401,6 +437,11 @@ class LauncherAPI:
             t_start = time.time()
             exit_code = 0
             try:
+                # Ensure in-game button prompts (Auto/PS/Xbox) & Indo subtitle state match right before boot
+                want_indo = (str(self.ini_data.get("indo_patch", "false")).lower() == "true")
+                eff_style = self._resolve_active_prompt_style()
+                indo_patcher.sync_game_assets(self.game_dir, BASE_DIR, PATCHES_DIR, want_indo, eff_style)
+
                 if rpc_enabled:
                     self.rpc.set_playing_status(res, fps)
                 proc = launch_game(
@@ -416,6 +457,7 @@ class LauncherAPI:
                     display_mode=display_mode,
                     fps_overlay_mode=fps_overlay_mode,
                     discord_rpc=rpc_enabled,
+                    disable_auto_mouse_f7=disable_auto_f7,
                     aspect_ratio=aspect_ratio,
                     vsync_mode=vsync_mode,
                     compile_shaders_bg=compile_shaders_bg,
@@ -572,10 +614,10 @@ class LauncherAPI:
                 if main_window:
                     main_window.evaluate_js(f"window.onInstallLog({json.dumps(msg)});")
             try:
-                if want:
-                    res = indo_patcher.apply_indo_patch(self.game_dir, BASE_DIR, PATCHES_DIR, cb)
-                else:
-                    res = indo_patcher.restore_vanilla(self.game_dir, BASE_DIR, cb)
+                eff_style = self._resolve_active_prompt_style()
+                res = indo_patcher.sync_game_assets(
+                    self.game_dir, BASE_DIR, PATCHES_DIR, indo_enabled=want, prompt_style=eff_style, progress_cb=cb, force=True
+                )
                 self.ini_data["indo_patch"] = "true" if res.get("applied") else "false"
                 save_launcher_config(self.ini_data)
                 res["status"] = indo_patcher.get_indo_patch_status(self.game_dir, BASE_DIR, PATCHES_DIR)
@@ -732,16 +774,20 @@ class LauncherAPI:
         webbrowser.open(url)
 
 
-def start_controller_listener():
-    last_pad = None
+def start_controller_listener(api: LauncherAPI):
+    last_sig = None
     while True:
         time.sleep(3)
         try:
-            c = get_connected_controllers()
-            cur = f"{c[0]} + Mouse & Keyboard Active" if c else "Mouse & Keyboard Active (Default)"
-            if cur != last_pad and main_window:
-                last_pad = cur
-                main_window.evaluate_js(f"window.onGamepadChanged({json.dumps(cur)});")
+            dets = get_controllers_detailed()
+            cur = f"{dets[0]['name']} + Mouse & Keyboard Active" if dets else "Mouse & Keyboard Active (Default)"
+            eff = api._resolve_active_prompt_style(dets)
+            sig = (cur, eff, tuple((d["name"], d["type"]) for d in dets))
+            if sig != last_sig and main_window:
+                last_sig = sig
+                main_window.evaluate_js(
+                    f"window.onGamepadChanged({json.dumps(cur)}, {json.dumps(dets)}, {json.dumps(eff)});"
+                )
         except Exception:
             pass
 
@@ -764,7 +810,7 @@ def main():
         background_color="#0B0C0E"
     )
 
-    threading.Thread(target=start_controller_listener, daemon=True).start()
+    threading.Thread(target=start_controller_listener, args=(api,), daemon=True).start()
     webview.start(gui="edgechromium", debug=False)
 
 

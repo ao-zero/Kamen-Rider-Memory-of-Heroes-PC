@@ -83,7 +83,7 @@
     <section id="tab-play" class="tab-pane active">
       <div class="hero-banner">
         <div class="hero-top">
-          <div class="hero-crumb" id="footerStatus">CUSA17374 · PC Native Edition v1.3.2</div>
+          <div class="hero-crumb" id="footerStatus">CUSA17374 · PC Native Edition v1.3.3</div>
         </div>
         <div class="hero-bottom">
           <img src="assets/game_icon_rounded.png" alt="Cover" class="hero-poster">
@@ -209,7 +209,7 @@
                 <button class="head-action red" onclick="clearLog()" data-i18n="btn_clear_short">Clear</button>
               </div>
             </div>
-            <pre id="terminalLog" class="terminal-log-box">[INIT] Kamen Rider: Memory of Heroes PC Native v1.3.2 Ready.
+            <pre id="terminalLog" class="terminal-log-box">[INIT] Kamen Rider: Memory of Heroes PC Native v1.3.3 Ready.
 [VULKAN] Direct memory pool (2048MB DMEM / 1024MB FMEM) enabled.
 [SCHEDULER] Windows 1ms Precision Timer ready.</pre>
           </div>
@@ -346,6 +346,43 @@
               <button class="head-action" onclick="restorePadDefaults()" data-i18n="btn_restore_pad">Restore defaults</button>
             </div>
             <div class="controller-status-banner" id="controllerStatusBox">CONNECTED: Xbox / PlayStation / Universal Controller</div>
+
+            <div class="ctrl-top-grid">
+              <div class="form-field">
+                <label class="field-label" data-i18n="lbl_controller_device">Controller:</label>
+                <div class="ctrl-inline-row">
+                  <select id="selectControllerDevice" class="form-select">
+                    <option value="" data-i18n="opt_no_controller">No controller connected (Mouse &amp; Keyboard)</option>
+                  </select>
+                  <button class="btn-secondary" style="height:35px;flex-shrink:0;" onclick="refreshControllers()" data-i18n="btn_refresh">Refresh</button>
+                </div>
+              </div>
+              <div class="form-field">
+                <label class="field-label" data-i18n="lbl_button_prompts">Button Prompts:</label>
+                <select id="selectPromptStyle" class="form-select" onchange="onPromptStyleChanged(this.value)">
+                  <option value="auto" data-i18n="opt_prompt_auto">Auto (Follow Connected Controller)</option>
+                  <option value="ps" data-i18n="opt_prompt_ps">PlayStation (✕ ○ □ △ · In-Game &amp; UI)</option>
+                  <option value="xbox" data-i18n="opt_prompt_xbox">Xbox (A B X Y · In-Game &amp; UI)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="margin-bottom:12px;">
+              <label class="custom-checkbox-label">
+                <input type="checkbox" id="chkDisableAutoF7" onchange="onSettingChanged()">
+                <span class="check-box-custom"></span>
+                <span data-i18n="chk_disable_f7">Force Controller Mode (Disable Auto Mouse F7)</span>
+              </label>
+            </div>
+
+            <div class="ctrl-map-card">
+              <div class="ctrl-map-header">
+                <span data-i18n="hdr_controller_map">Controller Map (Click to Remap)</span>
+                <span class="chip rec" id="lblActivePromptChip">PlayStation</span>
+              </div>
+              <div id="controllerMapContainer"></div>
+            </div>
+
             <div class="slider-row deadzone-box">
               <label class="field-label" data-i18n="lbl_deadzone">Analog Stick Deadzone:</label>
               <input type="range" id="sliderDeadzone" min="1" max="30" value="5" class="custom-slider" oninput="onDeadzoneChange(this.value)">
@@ -378,6 +415,12 @@
                 <strong data-i18n="mouse_sync_title">Zero-Touch Mouse Aim Active</strong>
                 <p data-i18n="mouse_sync_desc">Kamera mouse langsung sinkron secara otomatis saat game dijalankan. Untuk pengalaman paling stabil, disarankan menggunakan controller.</p>
               </div>
+            </div>
+            <div class="ctrl-map-card">
+              <div class="ctrl-map-header">
+                <span data-i18n="hdr_keyboard_map">Keyboard &amp; Mouse Map (Click to Remap)</span>
+              </div>
+              <div id="keyboardMapContainer"></div>
             </div>
             <div class="slider-row deadzone-box">
               <label class="field-label" data-i18n="lbl_mouse_sens">Mouse Look Sensitivity:</label>
@@ -581,8 +624,16 @@
               </select>
             </div>
             <div class="form-field">
+              <label class="field-label" data-i18n="lbl_button_prompts">Button Prompts:</label>
+              <select id="selectPromptStyleSettings" class="form-select" onchange="onPromptStyleChanged(this.value)">
+                <option value="auto" data-i18n="opt_prompt_auto">Auto (Follow Connected Controller)</option>
+                <option value="ps" data-i18n="opt_prompt_ps">PlayStation (✕ ○ □ △ · In-Game &amp; UI)</option>
+                <option value="xbox" data-i18n="opt_prompt_xbox">Xbox (A B X Y · In-Game &amp; UI)</option>
+              </select>
+            </div>
+            <div class="form-field">
               <label class="field-label" data-i18n="lbl_updates_status">Updates Status:</label>
-              <div id="updateStatusText" style="font-size:12px;color:var(--green-text);padding-top:8px;">● v1.3.2-PC-Native (Latest)</div>
+              <div id="updateStatusText" style="font-size:12px;color:var(--green-text);padding-top:8px;">● v1.3.3-PC-Native (Latest)</div>
             </div>
           </div>
         </div>

@@ -16,6 +16,9 @@ let cachedKeybinds = {};
 let cachedTrophies = [];
 let cachedHardware = null;
 let cachedPkgs = [];
+let cachedControllers = [];
+let controllerPromptPref = 'auto';
+let effectivePromptStyle = 'ps';
 let activeTrophyFilter = 'all';
 let currentMappingAction = null;
 let initStarted = false;
@@ -324,18 +327,92 @@ function clearLog() {
 }
 
 // Gamepad changed notification
-window.onGamepadChanged = function(name) {
+window.onGamepadChanged = function(name, dets, effStyle) {
+  if (Array.isArray(dets)) {
+    cachedControllers = dets;
+  }
+  if (effStyle === 'ps' || effStyle === 'xbox') {
+    effectivePromptStyle = effStyle;
+  } else if (controllerPromptPref === 'ps' || controllerPromptPref === 'xbox') {
+    effectivePromptStyle = controllerPromptPref;
+  }
+
   const badgeText = document.getElementById('badgeGamepadText');
   if (badgeText) badgeText.textContent = name;
 
   const cbox = document.getElementById('controllerStatusBox');
   if (cbox) {
-    cbox.textContent = name.toLowerCase().includes('keyboard') 
-      ? `ACTIVE: ${name} (Connect Xbox or PlayStation controller anytime)`
+    const isKbOnly = name.toLowerCase().startsWith('mouse');
+    cbox.textContent = isKbOnly
+      ? `ACTIVE: ${name} (Connect PlayStation or Xbox controller anytime)`
       : `CONNECTED: ${name}`;
-    cbox.style.color = name.toLowerCase().includes('keyboard') ? 'var(--text-muted)' : 'var(--ready)';
+    cbox.style.color = isKbOnly ? 'var(--text-muted)' : 'var(--green-text)';
+  }
+
+  const selDev = document.getElementById('selectControllerDevice');
+  if (selDev) {
+    selDev.innerHTML = '';
+    if (cachedControllers.length === 0) {
+      const noTxt = (I18N[currentLang] && I18N[currentLang].opt_no_controller) || 'No controller connected (Mouse & Keyboard)';
+      selDev.innerHTML = `<option value="">${noTxt}</option>`;
+    } else {
+      cachedControllers.forEach((c, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = c.name;
+        selDev.appendChild(opt);
+      });
+    }
+  }
+
+  const chip = document.getElementById('lblActivePromptChip');
+  if (chip) {
+    chip.textContent = effectivePromptStyle === 'xbox' ? 'Xbox (A B X Y)' : 'PlayStation (✕ ○ □ △)';
+  }
+
+  if (cachedKeybinds && Object.keys(cachedKeybinds).length > 0) {
+    renderKeybindTables(cachedKeybinds);
   }
 };
+
+function refreshControllers() {
+  if (window.pywebview && window.pywebview.api) {
+    window.pywebview.api.refresh_controllers().then(res => {
+      if (res) {
+        window.onGamepadChanged(res.gamepad, res.controllers || [], res.effective_prompt_style);
+        showToast(res.gamepad, 'ok');
+      }
+    });
+  }
+}
+
+function onPromptStyleChanged(val) {
+  controllerPromptPref = (val === 'ps' || val === 'xbox') ? val : 'auto';
+  const s1 = document.getElementById('selectPromptStyle');
+  const s2 = document.getElementById('selectPromptStyleSettings');
+  if (s1) s1.value = controllerPromptPref;
+  if (s2) s2.value = controllerPromptPref;
+
+  if (controllerPromptPref === 'ps' || controllerPromptPref === 'xbox') {
+    effectivePromptStyle = controllerPromptPref;
+  } else {
+    const hasPs = cachedControllers.some(c => c.type === 'ps');
+    const hasXb = cachedControllers.some(c => c.type === 'xbox');
+    effectivePromptStyle = hasPs ? 'ps' : (hasXb ? 'xbox' : 'ps');
+  }
+
+  const chip = document.getElementById('lblActivePromptChip');
+  if (chip) {
+    chip.textContent = effectivePromptStyle === 'xbox' ? 'Xbox (A B X Y)' : 'PlayStation (✕ ○ □ △)';
+  }
+
+  if (cachedKeybinds && Object.keys(cachedKeybinds).length > 0) {
+    renderKeybindTables(cachedKeybinds);
+  }
+  onSettingChanged();
+  const okMsg = (I18N[currentLang] && I18N[currentLang].msg_prompts_synced) || 'Button prompts updated!';
+  showToast(okMsg, 'ok');
+}
 
 window.onGameExited = function(newStats, cacheMb) {
   const btn = document.getElementById('btnLaunch');
@@ -404,7 +481,7 @@ function copySystemSpecs() {
   const hw = cachedHardware || {};
   const vramStr = hw.vram_gb ? ` (${hw.vram_gb} GB VRAM)` : '';
   const text = [
-    '=== Kamen Rider: Memory of Heroes PC Native v1.3.2 — System Specs ===',
+    '=== Kamen Rider: Memory of Heroes PC Native v1.3.3 — System Specs ===',
     `CPU: ${hw.cpu || 'Unknown'}`,
     `GPU: ${hw.gpu || 'Unknown'}${vramStr}`,
     `RAM: ${hw.ram_gb ? hw.ram_gb + ' GB' : 'Unknown'}`,
@@ -508,6 +585,15 @@ function initLauncher(forceReload = false) {
       document.getElementById('chkUpdateStartup').checked = (data.check_updates_startup === 'true' || data.check_updates_startup === true || data.check_updates_startup === undefined);
       const chkRpc = document.getElementById('chkDiscordRpc');
       if (chkRpc) chkRpc.checked = (data.discord_rpc === 'true' || data.discord_rpc === true || data.discord_rpc === undefined);
+      const chkF7 = document.getElementById('chkDisableAutoF7');
+      if (chkF7) chkF7.checked = (data.disable_auto_mouse_f7 === 'true' || data.disable_auto_mouse_f7 === true);
+
+      controllerPromptPref = data.controller_prompt_style || 'auto';
+      effectivePromptStyle = data.effective_prompt_style || 'ps';
+      const sPrompt1 = document.getElementById('selectPromptStyle');
+      const sPrompt2 = document.getElementById('selectPromptStyleSettings');
+      if (sPrompt1) sPrompt1.value = controllerPromptPref;
+      if (sPrompt2) sPrompt2.value = controllerPromptPref;
       
       const vol = data.audio_volume || '100';
       document.getElementById('rngVolume').value = vol;
@@ -522,7 +608,7 @@ function initLauncher(forceReload = false) {
       }
       syncOverviewSummary();
       if (data.gamepad) {
-        window.onGamepadChanged(data.gamepad);
+        window.onGamepadChanged(data.gamepad, data.controllers || [], data.effective_prompt_style);
       }
 
       // 5. PKGs, Saves, Trophies
@@ -588,6 +674,8 @@ function onSettingChanged() {
     auto_backup_saves: document.getElementById('chkAutoBackup') ? document.getElementById('chkAutoBackup').checked : true,
     check_updates_startup: document.getElementById('chkUpdateStartup').checked,
     discord_rpc: document.getElementById('chkDiscordRpc') ? document.getElementById('chkDiscordRpc').checked : true,
+    controller_prompt_style: controllerPromptPref,
+    disable_auto_mouse_f7: document.getElementById('chkDisableAutoF7') ? document.getElementById('chkDisableAutoF7').checked : false,
     audio_volume: document.getElementById('rngVolume').value,
     language: currentLang,
     theme: currentTheme,
@@ -1093,12 +1181,82 @@ function openExternal(url) {
 }
 
 // ==========================================================================
-// REMAPPING ENGINE (KEYBOARD & GAMEPAD)
+// REMAPPING ENGINE (KEYBOARD & GAMEPAD + VISUAL MAPS)
 // ==========================================================================
-function getActionLabel(act) {
+const PAD_DISPLAY_PS = {
+  cross: "✕ CROSS",
+  circle: "○ CIRCLE",
+  square: "□ SQUARE",
+  triangle: "△ TRIANGLE",
+  l1: "L1",
+  r1: "R1",
+  l2: "L2",
+  r2: "R2",
+  l3: "L3",
+  r3: "R3",
+  options: "OPTIONS",
+  back: "TOUCHPAD",
+  pad_up: "D-PAD UP",
+  pad_down: "D-PAD DOWN",
+  pad_left: "D-PAD LEFT",
+  pad_right: "D-PAD RIGHT"
+};
+
+const PAD_DISPLAY_XBOX = {
+  cross: "A",
+  circle: "B",
+  square: "X",
+  triangle: "Y",
+  l1: "LB",
+  r1: "RB",
+  l2: "LT",
+  r2: "RT",
+  l3: "LS",
+  r3: "RS",
+  options: "MENU",
+  back: "VIEW",
+  pad_up: "D-PAD UP",
+  pad_down: "D-PAD DOWN",
+  pad_left: "D-PAD LEFT",
+  pad_right: "D-PAD RIGHT"
+};
+
+function formatPadToken(tok) {
+  const clean = (tok || 'auto').toLowerCase();
+  const map = effectivePromptStyle === 'xbox' ? PAD_DISPLAY_XBOX : PAD_DISPLAY_PS;
+  return map[clean] || clean.toUpperCase();
+}
+
+function getActionLabel(act, forKbm = false) {
   const labels = window.ACTION_LABELS || {};
   const dict = labels[currentLang] || labels.en || {};
-  return dict[act] || (labels.en && labels.en[act]) || act;
+  let raw = dict[act] || (labels.en && labels.en[act]) || act;
+  if (!forKbm && effectivePromptStyle === 'xbox') {
+    raw = raw
+      .replace(/^✕\s*/, 'A · ')
+      .replace(/^○\s*/, 'B · ')
+      .replace(/^□\s*/, 'X · ')
+      .replace(/^△\s*/, 'Y · ')
+      .replace(/^L1\s*/, 'LB · ')
+      .replace(/^R1\s*/, 'RB · ')
+      .replace(/^L2\s*/, 'LT · ')
+      .replace(/^R2\s*/, 'RT · ')
+      .replace(/^L3\s*/, 'LS · ')
+      .replace(/^R3\s*/, 'RS · ')
+      .replace(/^Options\b/i, 'Menu')
+      .replace(/^Touchpad\b/i, 'View');
+  }
+  return raw;
+}
+
+function getShortActionName(act) {
+  const full = getActionLabel(act, true);
+  return full
+    .replace(/^[✕○□△]\s*/, '')
+    .replace(/^(L1|R1|L2|R2|L3|R3)\s*/, '')
+    .split('/')[0]
+    .split('(')[0]
+    .trim();
 }
 
 function loadKeybinds() {
@@ -1110,10 +1268,118 @@ function loadKeybinds() {
   }
 }
 
+function renderControllerMap(binds) {
+  const box = document.getElementById('controllerMapContainer');
+  if (!box) return;
+  const isXb = (effectivePromptStyle === 'xbox');
+
+  const leftItems = ['l2', 'l1', 'touchpad', 'l3'];
+  const rightItems = ['r2', 'r1', 'options', 'triangle', 'circle', 'square', 'cross', 'r3'];
+
+  const makePill = (act) => {
+    const assigned = formatPadToken(binds[`pad_${act}`] || act);
+    const shortAct = getShortActionName(act);
+    return `<button type="button" class="ctrl-callout-pill" onclick="openPadPicker('${act}')"><span class="pill-key">${assigned}</span><span class="pill-act">${shortAct}</span></button>`;
+  };
+
+  const fTop = isXb ? 'Y' : '△';
+  const fRight = isXb ? 'B' : '○';
+  const fLeft = isXb ? 'X' : '□';
+  const fBot = isXb ? 'A' : '✕';
+  const brandBadge = isXb ? 'XBOX' : 'PS';
+
+  const svg = isXb
+    ? `<svg viewBox="0 0 240 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M58 28 H182 C202 28 216 48 220 84 L224 124 C226 140 212 148 198 140 L170 112 H70 L42 140 C28 148 14 140 16 124 L20 84 C24 48 38 28 58 28 Z" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="2.2"/>
+        <rect x="46" y="18" width="38" height="9" rx="4" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/>
+        <rect x="156" y="18" width="38" height="9" rx="4" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/>
+        <circle cx="68" cy="64" r="15" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.8"/>
+        <path d="M84 88 H94 V98 H104 V108 H94 V118 H84 V108 H74 V98 H84 Z" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <circle cx="146" cy="98" r="15" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.8"/>
+        <circle cx="120" cy="46" r="7" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/>
+        <text x="120" y="49" text-anchor="middle" font-size="6.5" font-weight="700" fill="var(--blue-text)">${brandBadge}</text>
+        <circle cx="104" cy="62" r="4.5" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.3"/>
+        <circle cx="136" cy="62" r="4.5" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.3"/>
+        <circle cx="176" cy="48" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="176" y="51" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fTop}</text>
+        <circle cx="192" cy="64" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="192" y="67" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fRight}</text>
+        <circle cx="160" cy="64" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="160" y="67" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fLeft}</text>
+        <circle cx="176" cy="80" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="176" y="83" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fBot}</text>
+      </svg>`
+    : `<svg viewBox="0 0 240 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M56 30 H184 C204 30 216 50 220 88 L224 128 C225 142 210 148 198 136 L172 108 H68 L42 136 C30 148 15 142 16 128 L20 88 C24 50 36 30 56 30 Z" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="2.2"/>
+        <rect x="46" y="19" width="36" height="9" rx="4" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/>
+        <rect x="158" y="19" width="36" height="9" rx="4" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/>
+        <rect x="88" y="34" width="64" height="32" rx="6" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.5"/>
+        <path d="M58 50 H68 V60 H78 V70 H68 V80 H58 V70 H48 V60 H58 Z" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <circle cx="90" cy="94" r="15" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.8"/>
+        <circle cx="150" cy="94" r="15" fill="var(--bg-input)" stroke="var(--border-strong)" stroke-width="1.8"/>
+        <text x="120" y="96" text-anchor="middle" font-size="8" font-weight="700" fill="var(--blue-text)">${brandBadge}</text>
+        <circle cx="178" cy="48" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="178" y="51" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fTop}</text>
+        <circle cx="194" cy="64" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="194" y="67" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fRight}</text>
+        <circle cx="162" cy="64" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="162" y="67" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fLeft}</text>
+        <circle cx="178" cy="80" r="8" fill="var(--blue-soft)" stroke="var(--blue)" stroke-width="1.4"/><text x="178" y="83" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text-primary)">${fBot}</text>
+      </svg>`;
+
+  box.innerHTML = `
+    <div class="ctrl-diagram-wrap">
+      <div class="ctrl-callouts left">${leftItems.map(makePill).join('')}</div>
+      <div class="ctrl-svg-box">${svg}</div>
+      <div class="ctrl-callouts right">${rightItems.map(makePill).join('')}</div>
+    </div>
+  `;
+}
+
+function renderKeyboardMap(binds) {
+  const box = document.getElementById('keyboardMapContainer');
+  if (!box) return;
+
+  const kbmActions = ['left_stick_up', 'left_stick_down', 'left_stick_left', 'left_stick_right', 'square', 'triangle', 'cross', 'circle', 'r1', 'l1', 'r2', 'l2', 'options', 'touchpad'];
+  const keyToAct = {};
+  kbmActions.forEach(act => {
+    const k = String(binds[act] || '').toLowerCase();
+    if (k && !keyToAct[k]) keyToAct[k] = act;
+  });
+
+  const rows = [
+    [['escape', 'Esc', ''], ['1', '1', ''], ['2', '2', ''], ['3', '3', ''], ['4', '4', ''], ['5', '5', '']],
+    [['tab', 'Tab', 'wide-15'], ['q', 'Q', ''], ['w', 'W', ''], ['e', 'E', ''], ['r', 'R', ''], ['t', 'T', ''], ['f', 'F', '']],
+    [['lshift', 'Shift', 'wide-20'], ['a', 'A', ''], ['s', 'S', ''], ['d', 'D', ''], ['z', 'Z', ''], ['x', 'X', ''], ['c', 'C', '']],
+    [['lctrl', 'Ctrl', 'wide-15'], ['lalt', 'Alt', 'wide-15'], ['space', 'Space', 'space']]
+  ];
+
+  const renderKeyCap = ([code, cap, cls]) => {
+    const act = keyToAct[code];
+    const shortAct = act ? getShortActionName(act) : '';
+    const boundCls = act ? 'bound' : '';
+    const clickAttr = act ? `onclick="startKbmListen('${act}', this)"` : '';
+    return `<div class="kb-key ${cls} ${boundCls}" ${clickAttr}><span class="k-cap">${cap}</span><span class="k-act">${shortAct}</span></div>`;
+  };
+
+  const mouseBtns = [
+    ['leftbutton', 'LMB (Left Click)'],
+    ['rightbutton', 'RMB (Right Click)'],
+    ['middlebutton', 'MMB (Middle Click)']
+  ];
+
+  box.innerHTML = `
+    <div class="kbm-visual-layout">
+      <div class="kb-rows">
+        ${rows.map(r => `<div class="kb-row">${r.map(renderKeyCap).join('')}</div>`).join('')}
+      </div>
+      <div class="mouse-visual-box">
+        ${mouseBtns.map(([c, cap]) => renderKeyCap([c, cap, ''])).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function renderKeybindTables(binds) {
   const padTable = document.getElementById('padKeybindList');
   const kbmTable = document.getElementById('kbmKeybindList');
   if (!padTable || !kbmTable) return;
+
+  renderControllerMap(binds);
+  renderKeyboardMap(binds);
 
   padTable.innerHTML = '';
   kbmTable.innerHTML = '';
@@ -1125,10 +1391,10 @@ function renderKeybindTables(binds) {
 
   padActions.forEach(act => {
     const tr = document.createElement('tr');
-    const val = binds[`pad_${act}`] || 'auto';
+    const val = binds[`pad_${act}`] || act;
     tr.innerHTML = `
-      <td><strong>${getActionLabel(act)}</strong></td>
-      <td><span class="key-badge">${val.toUpperCase()}</span></td>
+      <td><strong>${getActionLabel(act, false)}</strong></td>
+      <td><span class="key-badge">${formatPadToken(val)}</span></td>
       <td style="text-align: right;">
         <button class="btn-remap-sm" onclick="openPadPicker('${act}')">${remapBtnText}</button>
         <button class="btn-clear-sm" onclick="clearBinding('pad_${act}')">✕</button>
@@ -1141,7 +1407,7 @@ function renderKeybindTables(binds) {
     const tr = document.createElement('tr');
     const val = binds[act] || '';
     tr.innerHTML = `
-      <td><strong>${getActionLabel(act)}</strong></td>
+      <td><strong>${getActionLabel(act, true)}</strong></td>
       <td><span class="key-badge">${val.toUpperCase()}</span></td>
       <td style="text-align: right;">
         <button class="btn-remap-sm" onclick="startKbmListen('${act}', this)">${remapBtnText}</button>
@@ -1209,40 +1475,28 @@ function clearBinding(key) {
   }
 }
 
-// Modal Pad Picker
-const PAD_BUTTON_OPTIONS = [
-  { id: "a", name: "A (Cross / South)" },
-  { id: "b", name: "B (Circle / East)" },
-  { id: "x", name: "X (Square / West)" },
-  { id: "y", name: "Y (Triangle / North)" },
-  { id: "leftshoulder", name: "LB / L1" },
-  { id: "rightshoulder", name: "RB / R1" },
-  { id: "lefttrigger", name: "LT / L2 Trigger" },
-  { id: "righttrigger", name: "RT / R2 Trigger" },
-  { id: "leftstick", name: "L3 (Left Stick Click)" },
-  { id: "rightstick", name: "R3 (Right Stick Click)" },
-  { id: "start", name: "Start / Options" },
-  { id: "back", name: "Back / Select / Touchpad" },
-  { id: "dpup", name: "D-Pad Up" },
-  { id: "dpdown", name: "D-Pad Down" },
-  { id: "dpleft", name: "D-Pad Left" },
-  { id: "dpright", name: "D-Pad Right" }
+// Modal Pad Picker — uses exact valid shadPS4 controller button tokens
+const PAD_BUTTON_IDS = [
+  "cross", "circle", "square", "triangle",
+  "l1", "r1", "l2", "r2",
+  "l3", "r3", "options", "back",
+  "pad_up", "pad_down", "pad_left", "pad_right"
 ];
 
 function openPadPicker(actionKey) {
   currentMappingAction = `pad_${actionKey}`;
   const modal = document.getElementById('modalPadPicker');
   const title = document.getElementById('modalActionTitle');
-  if (title) title.textContent = `Map Action: ${getActionLabel(actionKey)}`;
+  if (title) title.textContent = `Map Action: ${getActionLabel(actionKey, false)}`;
 
   const grid = document.getElementById('padButtonsGrid');
   if (grid) {
     grid.innerHTML = '';
-    PAD_BUTTON_OPTIONS.forEach(opt => {
+    PAD_BUTTON_IDS.forEach(id => {
       const b = document.createElement('div');
       b.className = 'btn-pad-option';
-      b.textContent = opt.name;
-      b.onclick = () => selectPadButton(opt.id);
+      b.textContent = formatPadToken(id);
+      b.onclick = () => selectPadButton(id);
       grid.appendChild(b);
     });
   }

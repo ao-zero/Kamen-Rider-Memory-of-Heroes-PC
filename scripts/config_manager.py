@@ -56,6 +56,8 @@ DEFAULT_CONFIG = {
     "language": "id",
     "theme": "dark",
     "indo_patch": "false",
+    "controller_prompt_style": "auto",
+    "disable_auto_mouse_f7": "false",
     "player_name": "AO Zero",
     "gamepad_name": "Auto Detect",
 }
@@ -123,8 +125,12 @@ def load_launcher_config() -> dict:
         result["upscaler"] = upscaler_aliases[result["upscaler"]]
     for bool_key in ("fullscreen", "borderless", "show_fps", "show_perf_hud", "compile_shaders_bg",
                      "hide_launcher_on_play", "close_launcher_on_exit", "check_updates_startup",
-                     "auto_install_updates", "auto_backup_saves", "indo_patch", "discord_rpc"):
+                     "auto_install_updates", "auto_backup_saves", "indo_patch", "discord_rpc",
+                     "disable_auto_mouse_f7"):
         result[bool_key] = str(result.get(bool_key, DEFAULT_CONFIG[bool_key])).strip().lower()
+
+    cps = str(result.get("controller_prompt_style", "auto")).strip().lower()
+    result["controller_prompt_style"] = cps if cps in ("auto", "ps", "xbox") else "auto"
 
     # Keep display_mode synchronized with fullscreen/borderless flags
     dm = str(result.get("display_mode", "")).strip().lower()
@@ -213,6 +219,29 @@ DEFAULT_KEYBINDS = {
     "deadzone": 5,
 }
 
+# Normalize legacy/invalid gamepad button tokens written by older Pad Picker builds
+PAD_TOKEN_FIX = {
+    "a": "cross",
+    "south": "cross",
+    "b": "circle",
+    "east": "circle",
+    "x": "square",
+    "west": "square",
+    "y": "triangle",
+    "north": "triangle",
+    "leftshoulder": "l1",
+    "rightshoulder": "r1",
+    "lefttrigger": "l2",
+    "righttrigger": "r2",
+    "leftstick": "l3",
+    "rightstick": "r3",
+    "start": "options",
+    "dpup": "pad_up",
+    "dpdown": "pad_down",
+    "dpleft": "pad_left",
+    "dpright": "pad_right",
+}
+
 # Bidirectional mapping between UI action keys and INI setting keys
 KBM_UI_TO_INI = {
     "left_stick_up": "axis_left_y_minus",
@@ -285,7 +314,7 @@ def load_keybinds() -> dict:
                                 pad_key = "pad_dpad_right"
 
                             if pad_key in res:
-                                res[pad_key] = first_val
+                                res[pad_key] = PAD_TOKEN_FIX.get(first_val, first_val)
                             elif k == "analog_deadzone":
                                 parts = [p.strip() for p in v.split(",")]
                                 if len(parts) >= 2 and parts[0] == "leftjoystick":
@@ -348,6 +377,10 @@ def save_keybinds(binds: dict):
             v = v.split(",")[0].strip()
         return v if v else default_val
 
+    def get_pad_val(action, default_val):
+        v = get_val(action, default_val)
+        return PAD_TOKEN_FIX.get(v, v)
+
     ini_content = f"""# ==============================================================================
 # KAMEN RIDER: MEMORY OF HEROES - NATIVE PC INPUT CONFIGURATION
 # Simultaneous Support: Keyboard & Mouse + Gamepad (Xbox / PlayStation)
@@ -395,25 +428,25 @@ pad_right = right
 
 
 # --- Gamepad / Controller Bindings ---
-square = {get_val("pad_square", "square")}
-triangle = {get_val("pad_triangle", "triangle")}
-cross = {get_val("pad_cross", "cross")}
-circle = {get_val("pad_circle", "circle")}
+square = {get_pad_val("pad_square", "square")}
+triangle = {get_pad_val("pad_triangle", "triangle")}
+cross = {get_pad_val("pad_cross", "cross")}
+circle = {get_pad_val("pad_circle", "circle")}
 
-l1 = {get_val("pad_l1", "l1")}
-r1 = {get_val("pad_r1", "r1")}
-l2 = {get_val("pad_l2", "l2")}
-r2 = {get_val("pad_r2", "r2")}
-l3 = {get_val("pad_l3", "l3")}
-r3 = {get_val("pad_r3", "r3")}
+l1 = {get_pad_val("pad_l1", "l1")}
+r1 = {get_pad_val("pad_r1", "r1")}
+l2 = {get_pad_val("pad_l2", "l2")}
+r2 = {get_pad_val("pad_r2", "r2")}
+l3 = {get_pad_val("pad_l3", "l3")}
+r3 = {get_pad_val("pad_r3", "r3")}
 
-options = {get_val("pad_options", "options")}
-touchpad_center = {get_val("pad_touchpad", "back")}
+options = {get_pad_val("pad_options", "options")}
+touchpad_center = {get_pad_val("pad_touchpad", "back")}
 
-pad_up = {get_val("pad_dpad_up", "pad_up")}
-pad_down = {get_val("pad_dpad_down", "pad_down")}
-pad_left = {get_val("pad_dpad_left", "pad_left")}
-pad_right = {get_val("pad_dpad_right", "pad_right")}
+pad_up = {get_pad_val("pad_dpad_up", "pad_up")}
+pad_down = {get_pad_val("pad_dpad_down", "pad_down")}
+pad_left = {get_pad_val("pad_dpad_left", "pad_left")}
+pad_right = {get_pad_val("pad_dpad_right", "pad_right")}
 
 # --- Direct Controller Axes Pass-Through ---
 axis_left_x = axis_left_x

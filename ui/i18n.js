@@ -143,7 +143,17 @@ window.I18N = {
     opt_fps_off: "Mati",
     opt_fps_only: "FPS",
     opt_fps_detailed: "Detail",
-    msg_preset_applied: "Preset rekomendasi berhasil diterapkan!"
+    msg_preset_applied: "Preset rekomendasi berhasil diterapkan!",
+    lbl_controller_device: "Perangkat Stik:",
+    lbl_button_prompts: "Tampilan Tombol:",
+    opt_prompt_auto: "Otomatis (Ikuti Stik Terdeteksi)",
+    opt_prompt_ps: "PlayStation (✕ ○ □ △ · In-Game & UI)",
+    opt_prompt_xbox: "Xbox (A B X Y · In-Game & UI)",
+    chk_disable_f7: "Paksa Mode Stik (Matikan Auto Mouse F7)",
+    hdr_controller_map: "Peta Stik Interaktif (Klik untuk Ubah)",
+    hdr_keyboard_map: "Peta Keyboard & Mouse (Klik untuk Ubah)",
+    opt_no_controller: "Stik belum terhubung (Mouse & Keyboard)",
+    msg_prompts_synced: "Tampilan tombol diperbarui (Launcher & In-Game)!"
   },
 
   en: {
@@ -275,7 +285,17 @@ window.I18N = {
     opt_fps_off: "Off",
     opt_fps_only: "FPS",
     opt_fps_detailed: "Detailed",
-    msg_preset_applied: "Recommended preset applied!"
+    msg_preset_applied: "Recommended preset applied!",
+    lbl_controller_device: "Controller:",
+    lbl_button_prompts: "Button Prompts:",
+    opt_prompt_auto: "Auto (Follow Connected Controller)",
+    opt_prompt_ps: "PlayStation (✕ ○ □ △ · In-Game & UI)",
+    opt_prompt_xbox: "Xbox (A B X Y · In-Game & UI)",
+    chk_disable_f7: "Force Controller Mode (Disable Auto Mouse F7)",
+    hdr_controller_map: "Controller Map (Click to Remap)",
+    hdr_keyboard_map: "Keyboard & Mouse Map (Click to Remap)",
+    opt_no_controller: "No controller connected (Mouse & Keyboard)",
+    msg_prompts_synced: "Button prompts updated (Launcher & In-Game)!"
   },
 
   es: {
@@ -407,7 +427,17 @@ window.I18N = {
     opt_fps_off: "No",
     opt_fps_only: "FPS",
     opt_fps_detailed: "Detallado",
-    msg_preset_applied: "¡Perfil recomendado aplicado!"
+    msg_preset_applied: "¡Perfil recomendado aplicado!",
+    lbl_controller_device: "Mando:",
+    lbl_button_prompts: "Iconos de Botones:",
+    opt_prompt_auto: "Automático (Según mando conectado)",
+    opt_prompt_ps: "PlayStation (✕ ○ □ △ · Juego y UI)",
+    opt_prompt_xbox: "Xbox (A B X Y · Juego y UI)",
+    chk_disable_f7: "Forzar Modo Mando (Desactivar Auto Ratón F7)",
+    hdr_controller_map: "Mapa del Mando (Clic para reasignar)",
+    hdr_keyboard_map: "Mapa de Teclado y Ratón (Clic para reasignar)",
+    opt_no_controller: "Sin mando conectado (Teclado y Ratón)",
+    msg_prompts_synced: "¡Iconos de botones actualizados!"
   },
 
   'pt-BR': {
@@ -539,7 +569,17 @@ window.I18N = {
     opt_fps_off: "Off",
     opt_fps_only: "FPS",
     opt_fps_detailed: "Detalhado",
-    msg_preset_applied: "Perfil recomendado aplicado!"
+    msg_preset_applied: "Perfil recomendado aplicado!",
+    lbl_controller_device: "Controle:",
+    lbl_button_prompts: "Ícones dos Botões:",
+    opt_prompt_auto: "Automático (Seguir controle conectado)",
+    opt_prompt_ps: "PlayStation (✕ ○ □ △ · Jogo e UI)",
+    opt_prompt_xbox: "Xbox (A B X Y · Jogo e UI)",
+    chk_disable_f7: "Forçar Modo Controle (Desativar Auto Mouse F7)",
+    hdr_controller_map: "Mapa do Controle (Clique para alterar)",
+    hdr_keyboard_map: "Mapa de Teclado e Mouse (Clique para alterar)",
+    opt_no_controller: "Nenhum controle conectado (Teclado e Mouse)",
+    msg_prompts_synced: "Ícones dos botões atualizados!"
   },
 
   'pt-PT': {
@@ -671,7 +711,17 @@ window.I18N = {
     opt_fps_off: "Off",
     opt_fps_only: "FPS",
     opt_fps_detailed: "Detalhado",
-    msg_preset_applied: "Perfil recomendado aplicado!"
+    msg_preset_applied: "Perfil recomendado aplicado!",
+    lbl_controller_device: "Comando:",
+    lbl_button_prompts: "Ícones dos Botões:",
+    opt_prompt_auto: "Automático (Seguir comando ligado)",
+    opt_prompt_ps: "PlayStation (✕ ○ □ △ · Jogo e UI)",
+    opt_prompt_xbox: "Xbox (A B X Y · Jogo e UI)",
+    chk_disable_f7: "Forçar Modo Comando (Desativar Auto Rato F7)",
+    hdr_controller_map: "Mapa do Comando (Clique para alterar)",
+    hdr_keyboard_map: "Mapa de Teclado e Rato (Clique para alterar)",
+    opt_no_controller: "Nenhum comando ligado (Teclado e Rato)",
+    msg_prompts_synced: "Ícones dos botões atualizados!"
   }
 };
 
