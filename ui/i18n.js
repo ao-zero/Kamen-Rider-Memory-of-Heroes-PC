@@ -742,7 +742,11 @@ window.ACTION_LABELS = {
     left_stick_up: "Gerak Maju",
     left_stick_down: "Gerak Mundur",
     left_stick_left: "Gerak Kiri",
-    left_stick_right: "Gerak Kanan"
+    left_stick_right: "Gerak Kanan",
+    dpad_up: "D-Pad Atas (Form / Item)",
+    dpad_down: "D-Pad Bawah (Form / Item)",
+    dpad_left: "D-Pad Kiri (Form / Item)",
+    dpad_right: "D-Pad Kanan (Form / Item)"
   },
   en: {
     cross: "✕ Jump / Confirm",
@@ -760,7 +764,11 @@ window.ACTION_LABELS = {
     left_stick_up: "Move Forward",
     left_stick_down: "Move Backward",
     left_stick_left: "Move Left",
-    left_stick_right: "Move Right"
+    left_stick_right: "Move Right",
+    dpad_up: "D-Pad Up (Form / Item)",
+    dpad_down: "D-Pad Down (Form / Item)",
+    dpad_left: "D-Pad Left (Form / Item)",
+    dpad_right: "D-Pad Right (Form / Item)"
   },
   es: {
     cross: "✕ Saltar / Confirmar",
@@ -778,7 +786,11 @@ window.ACTION_LABELS = {
     left_stick_up: "Avanzar",
     left_stick_down: "Retroceder",
     left_stick_left: "Izquierda",
-    left_stick_right: "Derecha"
+    left_stick_right: "Derecha",
+    dpad_up: "Cruceta Arriba",
+    dpad_down: "Cruceta Abajo",
+    dpad_left: "Cruceta Izquierda",
+    dpad_right: "Cruceta Derecha"
   },
   'pt-BR': {
     cross: "✕ Pular / Confirmar",
@@ -796,7 +808,11 @@ window.ACTION_LABELS = {
     left_stick_up: "Mover para Frente",
     left_stick_down: "Mover para Trás",
     left_stick_left: "Mover à Esquerda",
-    left_stick_right: "Mover à Direita"
+    left_stick_right: "Mover à Direita",
+    dpad_up: "D-Pad Cima",
+    dpad_down: "D-Pad Baixo",
+    dpad_left: "D-Pad Esquerda",
+    dpad_right: "D-Pad Direita"
   },
   'pt-PT': {
     cross: "✕ Saltar / Confirmar",
@@ -814,6 +830,10 @@ window.ACTION_LABELS = {
     left_stick_up: "Avançar",
     left_stick_down: "Recuar",
     left_stick_left: "Esquerda",
-    left_stick_right: "Direita"
+    left_stick_right: "Direita",
+    dpad_up: "D-Pad Cima",
+    dpad_down: "D-Pad Baixo",
+    dpad_left: "D-Pad Esquerda",
+    dpad_right: "D-Pad Direita"
   }
 };

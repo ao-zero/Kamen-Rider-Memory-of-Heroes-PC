@@ -184,7 +184,13 @@ DEFAULT_KEYBINDS = {
     "r1": "e",                       # Rider Power Stance
     "r2": "middlebutton",            # Special Finish Skill (Middle Mouse Button)
     "l2": "f",                       # Form Change
+    "l3": "x",                       # Sprint / Left Stick Click
+    "r3": "z",                       # Reset Camera / Right Stick Click
     "touchpad": "tab",               # Touchpad / Map
+    "dpad_up": "up",                 # D-Pad Up
+    "dpad_down": "down",             # D-Pad Down
+    "dpad_left": "left",             # D-Pad Left
+    "dpad_right": "right",           # D-Pad Right
     "left_stick_up": "w",            # Move Forward
     "left_stick_down": "s",          # Move Backward
     "left_stick_left": "a",          # Move Left
@@ -194,6 +200,10 @@ DEFAULT_KEYBINDS = {
     "axis_left_x_minus": "a",
     "axis_left_x_plus": "d",
     "touchpad_center": "tab",
+    "pad_up": "up",
+    "pad_down": "down",
+    "pad_left": "left",
+    "pad_right": "right",
     "options": "escape",
     "mouse_to_joystick": "right",    # Mouse Look
     "mouse_sensitivity": 30,         # Slider value (25 = 1.0x, 30 = 1.2x)
@@ -242,6 +252,37 @@ PAD_TOKEN_FIX = {
     "dpright": "pad_right",
 }
 
+# Normalize legacy/JS keyboard & mouse tokens to exact shadPS4 input_handler.h tokens
+KBM_TOKEN_FIX = {
+    "return": "enter",
+    "esc": "escape",
+    "arrowup": "up",
+    "arrowdown": "down",
+    "arrowleft": "left",
+    "arrowright": "right",
+    "pageup": "pgup",
+    "pagedown": "pgdown",
+    "pause": "pausebreak",
+    "control": "lctrl",
+    "shift": "lshift",
+    "alt": "lalt",
+    "meta": "lmeta",
+    " ": "space",
+    "-": "minus",
+    "=": "equals",
+    "[": "lbracket",
+    "]": "rbracket",
+    "\\": "backslash",
+    ";": "semicolon",
+    "'": "apostrophe",
+    ",": "comma",
+    ".": "period",
+    "/": "slash",
+    "`": "grave",
+    "xbutton1": "sidebuttonback",
+    "xbutton2": "sidebuttonforward",
+}
+
 # Bidirectional mapping between UI action keys and INI setting keys
 KBM_UI_TO_INI = {
     "left_stick_up": "axis_left_y_minus",
@@ -249,6 +290,10 @@ KBM_UI_TO_INI = {
     "left_stick_left": "axis_left_x_minus",
     "left_stick_right": "axis_left_x_plus",
     "touchpad": "touchpad_center",
+    "dpad_up": "pad_up",
+    "dpad_down": "pad_down",
+    "dpad_left": "pad_left",
+    "dpad_right": "pad_right",
 }
 KBM_INI_TO_UI = {v: k for k, v in KBM_UI_TO_INI.items()}
 
@@ -286,12 +331,13 @@ def load_keybinds() -> dict:
                         first_val = v.split(",")[0].strip() if "," in v else v
 
                         if current_section == "kbm":
+                            fixed_val = KBM_TOKEN_FIX.get(first_val.lower(), first_val.lower())
                             if k in res:
-                                res[k] = first_val
+                                res[k] = fixed_val
                             if k in KBM_INI_TO_UI:
-                                res[KBM_INI_TO_UI[k]] = first_val
+                                res[KBM_INI_TO_UI[k]] = fixed_val
                             if k == "touchpad_center":
-                                res["touchpad"] = first_val
+                                res["touchpad"] = fixed_val
                             elif k == "mouse_movement_params":
                                 parts = [p.strip() for p in v.split(",")]
                                 if len(parts) >= 2:
@@ -377,12 +423,21 @@ def save_keybinds(binds: dict):
             v = v.split(",")[0].strip()
         return v if v else default_val
 
+    def get_kbm_val(action, default_val):
+        raw_v = str(data.get(action, default_val)).strip().lower()
+        if raw_v == "unmapped":
+            return "unmapped"
+        v = get_val(action, default_val).lower()
+        return KBM_TOKEN_FIX.get(v, v)
+
     def get_pad_val(action, default_val):
         raw_v = str(data.get(action, default_val)).strip().lower()
         if raw_v == "unmapped":
             return "unmapped"
         v = get_val(action, default_val)
         return PAD_TOKEN_FIX.get(v, v)
+
+    mouse_joy_line = f"mouse_to_joystick = {mouse_mode}" if mouse_mode in ("right", "left") else "# mouse_to_joystick disabled"
 
     ini_content = f"""# ==============================================================================
 # KAMEN RIDER: MEMORY OF HEROES - NATIVE PC INPUT CONFIGURATION
@@ -391,43 +446,44 @@ def save_keybinds(binds: dict):
 # ==============================================================================
 
 # --- Keyboard & Mouse Bindings ---
-axis_left_y_minus = {get_val("axis_left_y_minus", "w")}
-axis_left_y_plus = {get_val("axis_left_y_plus", "s")}
-axis_left_x_minus = {get_val("axis_left_x_minus", "a")}
-axis_left_x_plus = {get_val("axis_left_x_plus", "d")}
+axis_left_y_minus = {get_kbm_val("axis_left_y_minus", "w")}
+axis_left_y_plus = {get_kbm_val("axis_left_y_plus", "s")}
+axis_left_x_minus = {get_kbm_val("axis_left_x_minus", "a")}
+axis_left_x_plus = {get_kbm_val("axis_left_x_plus", "d")}
 
 # --- Camera Look (Mouse Look via Right Analog Stick) ---
-mouse_to_joystick = {mouse_mode}
-mouse_movement_params = 0.5, {sens_val}, 0.1
+# Smooth micro-aim: deadzone_offset=0.15 (avoids jerky 50% snap), speed={sens_val}, speed_offset=0.125
+{mouse_joy_line}
+mouse_movement_params = 0.15, {sens_val}, 0.125
 
-# Keyboard fallback for camera
-axis_right_x_minus = left
-axis_right_x_plus = right
-axis_right_y_minus = up
-axis_right_y_plus = down
+# Keyboard fallback for camera (IJKL — never collides with D-Pad arrows)
+axis_right_x_minus = j
+axis_right_x_plus = l
+axis_right_y_minus = i
+axis_right_y_plus = k
 
 # --- Core Action Buttons (Mouse & Keyboard) ---
-square = {get_val("square", "leftbutton")}
-triangle = {get_val("triangle", "rightbutton")}
-cross = {get_val("cross", "space")}
-circle = {get_val("circle", "lshift")}
+square = {get_kbm_val("square", "leftbutton")}
+triangle = {get_kbm_val("triangle", "rightbutton")}
+cross = {get_kbm_val("cross", "space")}
+circle = {get_kbm_val("circle", "lshift")}
 
-# --- Shoulder & Trigger Buttons (Keyboard) ---
-l1 = {get_val("l1", "q")}
-r1 = {get_val("r1", "e")}
-l2 = {get_val("l2", "f")}
-r2 = {get_val("r2", "middlebutton")}
-l3 = x
-r3 = z
+# --- Shoulder, Trigger & Stick Click Buttons (Keyboard) ---
+l1 = {get_kbm_val("l1", "q")}
+r1 = {get_kbm_val("r1", "e")}
+l2 = {get_kbm_val("l2", "f")}
+r2 = {get_kbm_val("r2", "middlebutton")}
+l3 = {get_kbm_val("l3", "x")}
+r3 = {get_kbm_val("r3", "z")}
 
 # --- System & D-Pad (Keyboard) ---
-options = {get_val("options", "escape")}
-touchpad_center = {get_val("touchpad_center", "tab")}
+options = {get_kbm_val("options", "escape")}
+touchpad_center = {get_kbm_val("touchpad_center", "tab")}
 
-pad_up = up
-pad_down = down
-pad_left = left
-pad_right = right
+pad_up = {get_kbm_val("pad_up", "up")}
+pad_down = {get_kbm_val("pad_down", "down")}
+pad_left = {get_kbm_val("pad_left", "left")}
+pad_right = {get_kbm_val("pad_right", "right")}
 
 
 # --- Gamepad / Controller Bindings ---

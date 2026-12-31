@@ -206,6 +206,11 @@ class LauncherAPI:
         self.game_info = get_game_info(self.game_dir)
         self.game_ver = self.game_info.get("APP_VER", "01.00")
         self.active_proc = None
+        # Auto-heal legacy/conflicting KBM & Gamepad tokens in input_config/*.ini on startup
+        try:
+            save_keybinds(load_keybinds())
+        except Exception:
+            pass
         self._launcher_start_ts = int(time.time())
         self.rpc = discord_rpc.DiscordRPC(client_id=self.ini_data.get("discord_client_id", ""))
         rpc_enabled = (str(self.ini_data.get("discord_rpc", "true")).lower() == "true")

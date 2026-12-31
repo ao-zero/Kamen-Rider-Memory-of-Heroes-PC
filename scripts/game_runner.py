@@ -420,34 +420,32 @@ def monitor_and_sync_game(proc, target_title="KAMEN RIDER: MEMORY OF HEROES - PC
 
     print(f"[AUTO-SYNC] Detected Game Window (HWND: {target_hwnd}). Preparing input sync...")
 
-    # 2. Wait 1.8 seconds for Vulkan presentation surface to be fully active
-    time.sleep(1.8)
+    # 2. Wait 2.4 seconds for Vulkan presentation surface & SDL3 event loop to initialize
+    time.sleep(2.4)
     if proc.poll() is not None:
         return
 
-    # Check if a physical gamepad / controller is connected
+    # Only skip auto Mouse Look (F7) for real PlayStation / Xbox controllers (not phantom RGB keyboard HID)
     has_controller = False
     try:
         try:
-            from .controller_manager import get_connected_controllers
+            from .controller_manager import get_controllers_detailed
         except (ImportError, ValueError):
-            from controller_manager import get_connected_controllers
-        connected_controllers = get_connected_controllers()
-        if connected_controllers:
+            from controller_manager import get_controllers_detailed
+        dets = get_controllers_detailed()
+        real_pads = [c for c in dets if c.get("type") in ("ps", "xbox")]
+        if real_pads:
             has_controller = True
-            print(f"[AUTO-SYNC] Detected physical controller: {connected_controllers[0]}.")
+            print(f"[AUTO-SYNC] Detected physical controller: {real_pads[0]['name']}.")
     except Exception as e:
         print(f"[AUTO-SYNC] Controller check notice: {e}")
 
-    # 3. Bring game window to front
+    # 3. Bring game window to front and send F7 via Win32 SendInput (reliable for SDL3)
     try:
-        user32.ShowWindow(target_hwnd, 9) # SW_RESTORE
+        user32.ShowWindow(target_hwnd, 9)  # SW_RESTORE
         user32.SetForegroundWindow(target_hwnd)
-        time.sleep(0.15)
+        time.sleep(0.25)
 
-        # If a gamepad is active (or user disabled auto F7), do NOT send F7 (mouse-to-joystick)!
-        # F7 binds mouse delta to the right analog stick, which causes the mouse and physical
-        # controller right thumbstick to battle and produce jerky/buggy camera rotation.
         if has_controller or disable_auto_f7:
             print("[AUTO-SYNC] Controller mode active! Skipping auto Mouse Look (F7) for smooth 360° gamepad camera.")
             return
@@ -456,16 +454,38 @@ def monitor_and_sync_game(proc, target_title="KAMEN RIDER: MEMORY OF HEROES - PC
             print("[AUTO-SYNC] Game window is not focused; skipping auto F7 (press F7 manually).")
             return
 
-        # Virtual key code for F7 is 0x76, scan code 0x41
+        class _KEYBDINPUT(ctypes.Structure):
+            _fields_ = [
+                ("wVk", wintypes.WORD),
+                ("wScan", wintypes.WORD),
+                ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t),
+            ]
+
+        class _INPUT_UNION(ctypes.Union):
+            _fields_ = [("ki", _KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
+
+        class _INPUT(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
+
+        INPUT_KEYBOARD = 1
+        KEYEVENTF_SCANCODE = 0x0008
+        KEYEVENTF_KEYUP = 0x0002
         VK_F7 = 0x76
         SCAN_F7 = 0x41
-        KEYEVENTF_KEYUP = 0x0002
 
-        user32.keybd_event(VK_F7, SCAN_F7, 0, 0)
-        time.sleep(0.06)
-        user32.keybd_event(VK_F7, SCAN_F7, KEYEVENTF_KEYUP, 0)
+        def _send_f7():
+            down = _INPUT(type=INPUT_KEYBOARD)
+            down.u.ki = _KEYBDINPUT(wVk=VK_F7, wScan=SCAN_F7, dwFlags=KEYEVENTF_SCANCODE, time=0, dwExtraInfo=0)
+            up = _INPUT(type=INPUT_KEYBOARD)
+            up.u.ki = _KEYBDINPUT(wVk=VK_F7, wScan=SCAN_F7, dwFlags=KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP, time=0, dwExtraInfo=0)
+            user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT))
+            time.sleep(0.06)
+            user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
 
-        print("[AUTO-SYNC] Keyboard & Mouse mode active: Successfully engaged Mouse Look & Locked Cursor (F7)!")
+        _send_f7()
+        print("[AUTO-SYNC] Keyboard & Mouse mode active: Sent Mouse Look toggle (F7 via SendInput)!")
     except Exception as e:
         print(f"[AUTO-SYNC] Warning engaging auto mouse look: {e}")
 

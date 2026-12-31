@@ -1351,22 +1351,60 @@ function renderControllerMap(binds) {
   `;
 }
 
+function formatKbmToken(tok) {
+  const clean = String(tok || '').trim().toLowerCase();
+  if (!clean || clean === 'unmapped') return 'UNBOUND';
+  const pretty = {
+    leftbutton: 'LMB',
+    rightbutton: 'RMB',
+    middlebutton: 'MMB',
+    sidebuttonback: 'MOUSE 4 (BACK)',
+    sidebuttonforward: 'MOUSE 5 (FWD)',
+    mousewheelup: 'WHEEL UP',
+    mousewheeldown: 'WHEEL DOWN',
+    lshift: 'L-SHIFT',
+    rshift: 'R-SHIFT',
+    lctrl: 'L-CTRL',
+    rctrl: 'R-CTRL',
+    lalt: 'L-ALT',
+    ralt: 'R-ALT',
+    space: 'SPACE',
+    escape: 'ESC',
+    enter: 'ENTER',
+    backspace: 'BACKSPACE',
+    tab: 'TAB',
+    up: 'ARROW UP',
+    down: 'ARROW DOWN',
+    left: 'ARROW LEFT',
+    right: 'ARROW RIGHT',
+    pgup: 'PAGE UP',
+    pgdown: 'PAGE DOWN',
+  };
+  return pretty[clean] || clean.toUpperCase();
+}
+
 function renderKeyboardMap(binds) {
   const box = document.getElementById('keyboardMapContainer');
   if (!box) return;
 
-  const kbmActions = ['left_stick_up', 'left_stick_down', 'left_stick_left', 'left_stick_right', 'square', 'triangle', 'cross', 'circle', 'r1', 'l1', 'r2', 'l2', 'options', 'touchpad'];
+  const kbmActions = [
+    'left_stick_up', 'left_stick_down', 'left_stick_left', 'left_stick_right',
+    'square', 'triangle', 'cross', 'circle',
+    'r1', 'l1', 'r2', 'l2', 'l3', 'r3',
+    'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right',
+    'options', 'touchpad'
+  ];
   const keyToAct = {};
   kbmActions.forEach(act => {
     const k = String(binds[act] || '').toLowerCase();
-    if (k && !keyToAct[k]) keyToAct[k] = act;
+    if (k && k !== 'unmapped' && !keyToAct[k]) keyToAct[k] = act;
   });
 
   const rows = [
-    [['escape', 'Esc', ''], ['1', '1', ''], ['2', '2', ''], ['3', '3', ''], ['4', '4', ''], ['5', '5', '']],
-    [['tab', 'Tab', 'wide-15'], ['q', 'Q', ''], ['w', 'W', ''], ['e', 'E', ''], ['r', 'R', ''], ['t', 'T', ''], ['f', 'F', '']],
-    [['lshift', 'Shift', 'wide-20'], ['a', 'A', ''], ['s', 'S', ''], ['d', 'D', ''], ['z', 'Z', ''], ['x', 'X', ''], ['c', 'C', '']],
-    [['lctrl', 'Ctrl', 'wide-15'], ['lalt', 'Alt', 'wide-15'], ['space', 'Space', 'space']]
+    [['escape', 'Esc', ''], ['1', '1', ''], ['2', '2', ''], ['3', '3', ''], ['4', '4', ''], ['5', '5', ''], ['up', '↑', '']],
+    [['tab', 'Tab', 'wide-15'], ['q', 'Q', ''], ['w', 'W', ''], ['e', 'E', ''], ['r', 'R', ''], ['t', 'T', ''], ['f', 'F', ''], ['down', '↓', '']],
+    [['lshift', 'Shift', 'wide-20'], ['a', 'A', ''], ['s', 'S', ''], ['d', 'D', ''], ['z', 'Z', ''], ['x', 'X', ''], ['c', 'C', ''], ['left', '←', '']],
+    [['lctrl', 'Ctrl', 'wide-15'], ['lalt', 'Alt', 'wide-15'], ['space', 'Space', 'space'], ['right', '→', '']]
   ];
 
   const renderKeyCap = ([code, cap, cls]) => {
@@ -1380,7 +1418,9 @@ function renderKeyboardMap(binds) {
   const mouseBtns = [
     ['leftbutton', 'LMB (Left Click)'],
     ['rightbutton', 'RMB (Right Click)'],
-    ['middlebutton', 'MMB (Middle Click)']
+    ['middlebutton', 'MMB (Middle Click)'],
+    ['sidebuttonback', 'Mouse 4 (Back)'],
+    ['sidebuttonforward', 'Mouse 5 (Fwd)']
   ];
 
   box.innerHTML = `
@@ -1409,7 +1449,13 @@ function renderKeybindTables(binds) {
   const remapBtnText = (I18N[currentLang] && I18N[currentLang].btn_remap) || 'Change';
 
   const padActions = ['cross', 'circle', 'square', 'triangle', 'l1', 'r1', 'l2', 'r2', 'l3', 'r3', 'options', 'touchpad'];
-  const kbmActions = ['left_stick_up', 'left_stick_down', 'left_stick_left', 'left_stick_right', 'square', 'triangle', 'cross', 'circle', 'r1', 'l1', 'r2', 'l2', 'options', 'touchpad'];
+  const kbmActions = [
+    'left_stick_up', 'left_stick_down', 'left_stick_left', 'left_stick_right',
+    'square', 'triangle', 'cross', 'circle',
+    'r1', 'l1', 'r2', 'l2', 'l3', 'r3',
+    'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right',
+    'options', 'touchpad'
+  ];
 
   padActions.forEach(act => {
     const tr = document.createElement('tr');
@@ -1430,9 +1476,10 @@ function renderKeybindTables(binds) {
     const val = binds[act] || '';
     tr.innerHTML = `
       <td><strong>${getActionLabel(act, true)}</strong></td>
-      <td><span class="key-badge">${val.toUpperCase()}</span></td>
+      <td><span class="key-badge">${formatKbmToken(val)}</span></td>
       <td style="text-align: right;">
         <button class="btn-remap-sm" onclick="startKbmListen('${act}', this)">${remapBtnText}</button>
+        <button class="btn-clear-sm" onclick="clearBinding('${act}')">✕</button>
       </td>
     `;
     kbmTable.appendChild(tr);
@@ -1557,7 +1604,54 @@ function selectPadButton(btnId) {
   }
 }
 
-// KBM Key Listener
+// KBM Key Listener (100% aligned with shadPS4 src/input/input_handler.h tokens)
+const JS_CODE_TO_SHADPS4 = {
+  Space: 'space',
+  Enter: 'enter',
+  NumpadEnter: 'kpenter',
+  Escape: 'escape',
+  Tab: 'tab',
+  Backspace: 'backspace',
+  Delete: 'delete',
+  Insert: 'insert',
+  Home: 'home',
+  End: 'end',
+  PageUp: 'pgup',
+  PageDown: 'pgdown',
+  CapsLock: 'capslock',
+  PrintScreen: 'printscreen',
+  ScrollLock: 'scrolllock',
+  Pause: 'pausebreak',
+  ShiftLeft: 'lshift',
+  ShiftRight: 'rshift',
+  ControlLeft: 'lctrl',
+  ControlRight: 'rctrl',
+  AltLeft: 'lalt',
+  AltRight: 'ralt',
+  MetaLeft: 'lmeta',
+  MetaRight: 'rmeta',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  Minus: 'minus',
+  Equal: 'equals',
+  BracketLeft: 'lbracket',
+  BracketRight: 'rbracket',
+  Backslash: 'backslash',
+  Semicolon: 'semicolon',
+  Quote: 'apostrophe',
+  Comma: 'comma',
+  Period: 'period',
+  Slash: 'slash',
+  Backquote: 'grave',
+  NumpadDecimal: 'kpperiod',
+  NumpadDivide: 'kpslash',
+  NumpadMultiply: 'kpasterisk',
+  NumpadSubtract: 'kpminus',
+  NumpadAdd: 'kpplus',
+};
+
 let activeKbmCleanup = null;
 
 function startKbmListen(actionKey, btn) {
@@ -1570,8 +1664,14 @@ function startKbmListen(actionKey, btn) {
   const origHtml = btn ? btn.innerHTML : '';
   const origBg = btn ? btn.style.background : '';
   const origColor = btn ? btn.style.color : '';
+  const isKeyCap = btn && btn.classList && btn.classList.contains('kb-key');
   if (btn) {
-    btn.textContent = (I18N[currentLang] && I18N[currentLang].lbl_press_key) || "Press Key / Click...";
+    if (isKeyCap) {
+      btn.innerHTML = `<span class="k-cap">...</span><span class="k-act">Esc=Cancel</span>`;
+    } else {
+      const promptLbl = (I18N[currentLang] && I18N[currentLang].lbl_press_key) || "Press Key / Click...";
+      btn.textContent = `${promptLbl} (Esc)`;
+    }
     btn.style.background = "var(--blue)";
     btn.style.color = "#ffffff";
   }
@@ -1584,6 +1684,8 @@ function startKbmListen(actionKey, btn) {
     if (armTimer) clearTimeout(armTimer);
     window.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('mousedown', onMouseDown, true);
+    window.removeEventListener('wheel', onWheel, true);
+    window.removeEventListener('contextmenu', onContextMenu, true);
     if (restoreBtn && btn) {
       btn.innerHTML = origHtml;
       btn.style.background = origBg;
@@ -1594,7 +1696,7 @@ function startKbmListen(actionKey, btn) {
   activeKbmCleanup = cleanup;
 
   function commitKey(keyName) {
-    cleanup();
+    cleanup(false);
     cachedKeybinds[actionKey] = keyName;
     if (window.pywebview && window.pywebview.api) {
       window.pywebview.api.save_keybinds(cachedKeybinds).then(() => renderKeybindTables(cachedKeybinds));
@@ -1603,44 +1705,70 @@ function startKbmListen(actionKey, btn) {
     }
   }
 
+  function onContextMenu(e) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   function onKeyDown(e) {
     e.preventDefault();
     e.stopPropagation();
 
-    let keyName = e.key.toLowerCase();
-    if (e.code === 'Space') keyName = 'space';
-    else if (e.code === 'ShiftLeft') keyName = 'lshift';
-    else if (e.code === 'ShiftRight') keyName = 'rshift';
-    else if (e.code === 'ControlLeft') keyName = 'lctrl';
-    else if (e.code === 'ControlRight') keyName = 'rctrl';
-    else if (e.code === 'AltLeft') keyName = 'lalt';
-    else if (e.code === 'AltRight') keyName = 'ralt';
-    else if (e.code === 'Escape') keyName = 'escape';
-    else if (e.code === 'Tab') keyName = 'tab';
-    else if (e.code === 'Backspace') keyName = 'backspace';
-    else if (e.code === 'Enter') keyName = 'return';
-    else if (e.code && e.code.startsWith('Key')) keyName = e.code.substring(3).toLowerCase();
-    else if (e.code && e.code.startsWith('Digit')) keyName = e.code.substring(5);
+    // Esc cancels remapping cleanly without overwriting the binding
+    if (e.code === 'Escape') {
+      cleanup(true);
+      return;
+    }
 
+    let keyName = JS_CODE_TO_SHADPS4[e.code] || '';
+    if (!keyName && e.code && e.code.startsWith('Key')) {
+      keyName = e.code.substring(3).toLowerCase();
+    } else if (!keyName && e.code && e.code.startsWith('Digit')) {
+      keyName = e.code.substring(5);
+    } else if (!keyName && e.code && /^Numpad[0-9]$/.test(e.code)) {
+      keyName = 'kp' + e.code.substring(6);
+    } else if (!keyName && e.code && /^F([1-9]|1[0-2])$/.test(e.code)) {
+      keyName = e.code.toLowerCase();
+    } else if (!keyName) {
+      keyName = (e.key || '').toLowerCase();
+    }
+
+    if (!keyName) {
+      cleanup(true);
+      return;
+    }
     commitKey(keyName);
   }
 
   function onMouseDown(e) {
-    // Only capture if clicking inside document, and after initial click
     e.preventDefault();
     e.stopPropagation();
-    let btnName = 'leftbutton';
+    let btnName = null;
     if (e.button === 0) btnName = 'leftbutton';
     else if (e.button === 1) btnName = 'middlebutton';
     else if (e.button === 2) btnName = 'rightbutton';
+    else if (e.button === 3) btnName = 'sidebuttonback';
+    else if (e.button === 4) btnName = 'sidebuttonforward';
+    if (!btnName) {
+      cleanup(true);
+      return;
+    }
     commitKey(btnName);
+  }
+
+  function onWheel(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    commitKey(e.deltaY < 0 ? 'mousewheelup' : 'mousewheeldown');
   }
 
   armTimer = setTimeout(() => {
     if (finished) return;
-    window.addEventListener('keydown', onKeyDown, { once: true, capture: true });
-    window.addEventListener('mousedown', onMouseDown, { once: true, capture: true });
-  }, 100);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    window.addEventListener('contextmenu', onContextMenu, true);
+  }, 120);
 }
 
 // ==========================================================================
