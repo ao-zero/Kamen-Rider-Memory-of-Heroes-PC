@@ -20,7 +20,7 @@ from typing import Callable, Optional
 REPO_SLUG = "ao-zero/Kamen-Rider-Memory-of-Heroes-PC"
 RELEASES_API = f"https://api.github.com/repos/{REPO_SLUG}/releases/latest"
 RELEASES_URL = f"https://github.com/{REPO_SLUG}/releases"
-USER_AGENT = "KR-Memory-of-Heroes-Launcher/1.3.0"
+USER_AGENT = "KR-Memory-of-Heroes-Launcher/1.3.3"
 
 
 def parse_version(raw: str) -> tuple[int, int, int]:
@@ -77,11 +77,11 @@ def check_for_updates(current_version: str) -> dict:
 
 
 def _safe_extract_zip(zip_path: Path, dest_dir: Path):
-    dest_resolved = dest_dir.resolve()
+    dest_resolved = str(dest_dir.resolve())
     with zipfile.ZipFile(zip_path, "r") as zf:
         for member in zf.infolist():
-            target = (dest_dir / member.filename).resolve()
-            if not str(target).startswith(str(dest_resolved)):
+            target = str((dest_dir / member.filename).resolve())
+            if os.path.commonpath([dest_resolved, target]) != dest_resolved:
                 raise ValueError(f"Blocked unsafe zip path: {member.filename}")
         zf.extractall(dest_dir)
 

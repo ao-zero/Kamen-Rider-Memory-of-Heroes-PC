@@ -92,11 +92,11 @@ def list_backups(base_dir: Path) -> list:
 
 def _safe_extract_zip(zip_path: Path, dest_dir: Path):
     """Extract ZIP while blocking path traversal (Zip Slip) entries."""
-    dest_resolved = dest_dir.resolve()
+    dest_resolved = str(dest_dir.resolve())
     with zipfile.ZipFile(zip_path, "r") as zf:
         for member in zf.infolist():
-            target = (dest_dir / member.filename).resolve()
-            if not str(target).startswith(str(dest_resolved)):
+            target = str((dest_dir / member.filename).resolve())
+            if os.path.commonpath([dest_resolved, target]) != dest_resolved:
                 raise ValueError(f"Blocked unsafe zip entry: {member.filename}")
         zf.extractall(dest_dir)
 
@@ -211,8 +211,7 @@ def install_100_percent_preset(base_dir: Path) -> dict:
 
     try:
         if is_zip:
-            with zipfile.ZipFile(source, "r") as zf:
-                zf.extractall(slot1_dir)
+            _safe_extract_zip(source, slot1_dir)
         else:
             for f in source.rglob("*"):
                 rel = f.relative_to(source)

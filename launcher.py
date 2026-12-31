@@ -119,8 +119,9 @@ def _detect_hardware_summary() -> dict:
             ps_cmd = (
                 "$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name); "
                 "$gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object { @{ n=$_.Name; r=$_.AdapterRAM } }); "
+                "$vram64 = @(Get-ItemProperty 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object { @{ n=$_.'DriverDesc'; q=$_.'HardwareInformation.qwMemorySize' } }); "
                 "$os = (Get-CimInstance Win32_OperatingSystem | Select-Object -First 1 -ExpandProperty Caption); "
-                "@{ cpu=$cpu; gpus=$gpus; os=$os } | ConvertTo-Json -Compress"
+                "@{ cpu=$cpu; gpus=$gpus; vram64=$vram64; os=$os } | ConvertTo-Json -Compress"
             )
             r = subprocess.run(
                 ["powershell", "-NoProfile", "-Command", ps_cmd],
@@ -135,11 +136,15 @@ def _detect_hardware_summary() -> dict:
                 gpus = info.get("gpus") or []
                 if isinstance(gpus, dict):
                     gpus = [gpus]
+                vram64 = info.get("vram64") or []
+                if isinstance(vram64, dict):
+                    vram64 = [vram64]
+                vram64_map = {str(v.get("n", "")).strip().lower(): int(v.get("q") or 0) for v in vram64 if v.get("n") and v.get("q")}
                 discrete = [g for g in gpus if any(k in str(g.get("n", "")).upper() for k in ("NVIDIA", "RTX", "GTX", "RADEON", "RX "))]
                 chosen = discrete[0] if discrete else (gpus[0] if gpus else None)
                 if chosen and chosen.get("n"):
                     gpu_name = str(chosen["n"]).strip()
-                    raw_ram = chosen.get("r") or 0
+                    raw_ram = vram64_map.get(gpu_name.lower(), 0) or (chosen.get("r") or 0)
                     if raw_ram > 0:
                         gpu_vram_gb = round(raw_ram / (1024 ** 3), 1)
         except Exception:
@@ -201,11 +206,13 @@ class LauncherAPI:
         self.game_info = get_game_info(self.game_dir)
         self.game_ver = self.game_info.get("APP_VER", "01.00")
         self.active_proc = None
+        self._launcher_start_ts = int(time.time())
         self.rpc = discord_rpc.DiscordRPC(client_id=self.ini_data.get("discord_client_id", ""))
         rpc_enabled = (str(self.ini_data.get("discord_rpc", "true")).lower() == "true")
+        self._rpc_enabled = rpc_enabled
         self.rpc.set_enabled(rpc_enabled)
         if rpc_enabled:
-            self.rpc.set_launcher_status(CURRENT_VERSION)
+            self.rpc.set_launcher_status(CURRENT_VERSION, start_ts=self._launcher_start_ts)
 
     def _resolve_active_prompt_style(self, controllers_detailed=None) -> str:
         pref = str(self.ini_data.get("controller_prompt_style", "auto")).strip().lower()
@@ -269,7 +276,7 @@ class LauncherAPI:
             "disable_auto_mouse_f7": self.ini_data.get("disable_auto_mouse_f7", "false"),
             "indo_patch_status": indo_patcher.get_indo_patch_status(self.game_dir, BASE_DIR, PATCHES_DIR),
             "session_stats": session_tracker.get_formatted_stats(BASE_DIR),
-            "hardware": _detect_hardware_summary(),
+            "hardware": _HW_CACHE if _HW_CACHE is not None else self._start_async_hw_detect(),
             "shader_cache_mb": _get_shader_cache_mb(),
             "player_name": self.ini_data.get("player_name", "AO Zero"),
             "app_ver": self.game_ver,
@@ -281,18 +288,41 @@ class LauncherAPI:
             "trophies": trophy_manager.load_trophies(BASE_DIR)
         }
 
+    def _start_async_hw_detect(self):
+        def _bg():
+            hw = _detect_hardware_summary()
+            if main_window:
+                try:
+                    main_window.evaluate_js(f"if(window.onHardwareDetected) window.onHardwareDetected({json.dumps(hw)});")
+                except Exception:
+                    pass
+        threading.Thread(target=_bg, daemon=True).start()
+        return {
+            "cpu": "Detecting...",
+            "gpu": "Detecting GPU...",
+            "vram_gb": 0.0,
+            "ram_gb": 0,
+            "os": "Windows",
+            "disk_free": "Checking...",
+            "recommended": "Detecting...",
+            "recommended_preset": "balanced",
+        }
+
     def save_settings(self, settings):
         prev_prompt = str(self.ini_data.get("controller_prompt_style", "auto")).strip().lower()
         prev_indo = str(self.ini_data.get("indo_patch", "false")).strip().lower()
         prev_dir = str(self.ini_data.get("game_dir", "")).strip()
+        prev_rpc = getattr(self, "_rpc_enabled", True)
         for k, v in settings.items():
             self.ini_data[k] = str(v)
         save_launcher_config(self.ini_data)
         
         rpc_enabled = (str(self.ini_data.get("discord_rpc", "true")).lower() == "true")
-        self.rpc.set_enabled(rpc_enabled)
-        if rpc_enabled:
-            self.rpc.set_launcher_status(CURRENT_VERSION)
+        self._rpc_enabled = rpc_enabled
+        if rpc_enabled != prev_rpc:
+            self.rpc.set_enabled(rpc_enabled)
+            if rpc_enabled:
+                self.rpc.set_launcher_status(CURRENT_VERSION, start_ts=self._launcher_start_ts)
 
         # Sync engine config immediately
         sync_engine_config(
@@ -369,7 +399,7 @@ class LauncherAPI:
         global main_window
         pkg = Path(pkg_path)
         if not pkg.is_file():
-            main_window.evaluate_js(f"window.onInstallLog('[ERROR] PKG file not found: {pkg_path}')")
+            main_window.evaluate_js(f"window.onInstallLog({json.dumps(f'[ERROR] PKG file not found: {pkg_path}')})")
             return None
 
         def worker():
@@ -381,22 +411,41 @@ class LauncherAPI:
                     
                 cb(f"[PKG INSPECT] Type: {info['type']} | Content ID: {info.get('content_id', 'Unknown')}")
                 extract_and_merge_update(pkg, self.game_dir, cb)
-                
+
+                # Invalidate old vanilla_backup so updated sharedassets0.assets becomes the new pristine baseline
+                bak_dir = indo_patcher.get_backup_dir(BASE_DIR)
+                for stale in (bak_dir / indo_patcher.TARGET_REL, bak_dir / "patch_state.json", bak_dir / "vanilla_manifest.json"):
+                    try:
+                        if stale.is_file():
+                            stale.unlink()
+                    except Exception:
+                        pass
+                want_indo = (str(self.ini_data.get("indo_patch", "false")).lower() == "true")
+                eff_style = self._resolve_active_prompt_style()
+                if want_indo or eff_style == "xbox":
+                    cb("[PATCH] Menyinkronkan ulang Patch Indo / Button Prompts ke versi game terbaru...")
+                    indo_patcher.sync_game_assets(
+                        self.game_dir, BASE_DIR, PATCHES_DIR,
+                        indo_enabled=want_indo, prompt_style=eff_style, progress_cb=cb, force=True,
+                    )
+
                 self.game_info = get_game_info(self.game_dir)
                 self.game_ver = self.game_info.get("APP_VER", "01.00")
                 cb(f"[SUCCESS] Game successfully updated to v{self.game_ver}!")
                 main_window.evaluate_js(
-                    f"if(document.getElementById('badgeVer')) document.getElementById('badgeVer').textContent = 'v{self.game_ver}';"
-                    f"if(document.getElementById('kvVersion')) document.getElementById('kvVersion').textContent = '{self.game_ver} (CUSA17374)';"
+                    f"if(document.getElementById('badgeVer')) document.getElementById('badgeVer').textContent = {json.dumps('v' + self.game_ver)};"
+                    f"if(document.getElementById('kvVersion')) document.getElementById('kvVersion').textContent = {json.dumps(self.game_ver + ' (CUSA17374)')};"
                 )
             except Exception as e:
-                main_window.evaluate_js(f"window.onInstallLog('[ERROR] Installation failed: {str(e)}');")
+                main_window.evaluate_js(f"window.onInstallLog({json.dumps(f'[ERROR] Installation failed: {e}')});")
 
         threading.Thread(target=worker, daemon=True).start()
         return {"app_ver": self.game_ver}
 
     def launch_game(self):
         global main_window
+        if self.active_proc is not None and self.active_proc.poll() is None:
+            return "ALREADY_RUNNING"
         res = self.ini_data.get("resolution", "1080p (Native FHD)")
         fps = self.ini_data.get("fps", "60 FPS (Native Unlock)")
         fs = (str(self.ini_data.get("fullscreen")).lower() == "true")
@@ -477,11 +526,13 @@ class LauncherAPI:
                 print(f"[LAUNCH ERROR] {err}")
                 if hide_launcher:
                     main_window.show()
-                main_window.evaluate_js(f"alert('Launch Failed: {str(err)}');")
+                main_window.evaluate_js(f"alert({json.dumps(f'Launch Failed: {err}')});")
             finally:
+                self.active_proc = None
                 end_session(proc)
                 if rpc_enabled:
-                    self.rpc.set_launcher_status(CURRENT_VERSION)
+                    self._launcher_start_ts = int(time.time())
+                    self.rpc.set_launcher_status(CURRENT_VERSION, start_ts=self._launcher_start_ts)
                 elapsed = time.time() - t_start
                 new_stats = session_tracker.record_session(BASE_DIR, elapsed, exit_code)
                 if close_on_exit:
@@ -800,6 +851,9 @@ def start_controller_listener(api: LauncherAPI):
     while True:
         time.sleep(3)
         try:
+            # Pause background polling while game is running to keep launcher CPU at 0%
+            if api.active_proc is not None and api.active_proc.poll() is None:
+                continue
             dets = get_controllers_detailed()
             cur = f"{dets[0]['name']} + Mouse & Keyboard Active" if dets else "Mouse & Keyboard Active (Default)"
             eff = api._resolve_active_prompt_style(dets)

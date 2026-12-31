@@ -214,6 +214,31 @@ def _sync_imgui_overlay(overlay_mode: str):
     except Exception as e:
         print(f"[ENGINE CONFIG] Warning: Could not sync imgui.ini: {e}")
 
+def _get_total_ram_gb() -> int:
+    """Return total physical system RAM in GB (0 if unknown)."""
+    if sys.platform == "win32":
+        try:
+            class _MEMSTAT(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            m = _MEMSTAT()
+            m.dwLength = ctypes.sizeof(_MEMSTAT)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                return int(round(m.ullTotalPhys / (1024 ** 3)))
+        except Exception:
+            pass
+    return 16
+
+
 def sync_engine_config(
     resolution: str = "1080p (Native FHD)",
     fps: str = "60 FPS (Native Unlock)",
@@ -232,12 +257,19 @@ def sync_engine_config(
     discord_rpc: bool = True
 ):
     """Sync graphics and display settings directly to engine config.json with maximum optimization."""
-    if not CONFIG_JSON.is_file():
-        return
-
     with _CONFIG_LOCK:
         try:
-            cfg = _read_config_tolerant(CONFIG_JSON)
+            CONFIG_JSON.parent.mkdir(parents=True, exist_ok=True)
+            if CONFIG_JSON.is_file():
+                cfg = _read_config_tolerant(CONFIG_JSON)
+            else:
+                cfg = {
+                    "GPU": {},
+                    "General": {"console_language": 1, "trophy_notification_side": "right", "trophy_notification_duration": 6.0},
+                    "Input": {},
+                    "Log": {},
+                    "Vulkan": {"gpu_id": -1},
+                }
 
             int_w, int_h, win_w, win_h = RES_MAP.get(resolution, (1920, 1080, 1920, 1080))
             target_vblank = FPS_VBLANK_MAP.get(fps, 120)
@@ -308,9 +340,17 @@ def sync_engine_config(
                 gen["volume_slider"] = max(0, min(100, int(float(audio_volume))))
             except (TypeError, ValueError):
                 gen["volume_slider"] = 100
-            # Memory Optimization: Allocate extra direct memory pool to eliminate texture paging stalls
-            gen["extra_dmem_in_mbytes"] = 2048
-            gen["extra_fmem_in_mbytes"] = 1024
+            # Memory Optimization: Scale extra direct memory pools safely to physical RAM
+            ram_gb = _get_total_ram_gb()
+            if ram_gb >= 16:
+                gen["extra_dmem_in_mbytes"] = 2048
+                gen["extra_fmem_in_mbytes"] = 1024
+            elif ram_gb >= 12:
+                gen["extra_dmem_in_mbytes"] = 1024
+                gen["extra_fmem_in_mbytes"] = 512
+            else:
+                gen["extra_dmem_in_mbytes"] = 0
+                gen["extra_fmem_in_mbytes"] = 0
 
             # Logging Optimization: Disable synchronous disk I/O writes during gameplay
             log = cfg.setdefault("Log", {})

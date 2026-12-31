@@ -156,11 +156,11 @@ class DiscordRPC:
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def set_launcher_status(self, version: str = "v1.3.2-PC-Native"):
+    def set_launcher_status(self, version: str = "v1.3.3-PC-Native", start_ts: int = None):
         self.update(
             details="Kamen Rider: Memory of Heroes",
             state=f"In Launcher · PC Native ({version})",
-            start_ts=int(time.time()),
+            start_ts=int(start_ts) if start_ts else int(time.time()),
         )
 
     def set_playing_status(self, resolution: str = "1080p", fps: str = "60 FPS"):

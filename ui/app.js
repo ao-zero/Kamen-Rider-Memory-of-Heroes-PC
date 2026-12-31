@@ -477,6 +477,10 @@ function renderHardwareSummary(hw) {
   setTxt('specRecommended', hw.recommended || 'Balanced (1080p FSR 3.1)');
 }
 
+window.onHardwareDetected = function(hw) {
+  renderHardwareSummary(hw);
+};
+
 function copySystemSpecs() {
   const hw = cachedHardware || {};
   const vramStr = hw.vram_gb ? ` (${hw.vram_gb} GB VRAM)` : '';
@@ -685,9 +689,13 @@ function onSettingChanged() {
   syncOverviewSummary();
 }
 
+let _volDebounce = null;
 function onVolumeSlider(val) {
   document.getElementById('lblVolumeVal').textContent = `${val}%`;
-  onSettingChanged();
+  if (_volDebounce) clearTimeout(_volDebounce);
+  _volDebounce = setTimeout(() => {
+    onSettingChanged();
+  }, 250);
 }
 
 // 1-Click Presets
@@ -1432,20 +1440,26 @@ function renderKeybindTables(binds) {
   }
 }
 
+let _kbDebounce = null;
+function _saveKeybindsDebounced() {
+  if (_kbDebounce) clearTimeout(_kbDebounce);
+  _kbDebounce = setTimeout(() => {
+    if (window.pywebview && window.pywebview.api) {
+      window.pywebview.api.save_keybinds(cachedKeybinds);
+    }
+  }, 250);
+}
+
 function onSensitivityChange(val) {
   document.getElementById('valSensitivity').textContent = `${(val / 25).toFixed(1)}x (${val})`;
   cachedKeybinds.mouse_sensitivity = parseInt(val);
-  if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.save_keybinds(cachedKeybinds);
-  }
+  _saveKeybindsDebounced();
 }
 
 function onDeadzoneChange(val) {
   document.getElementById('valDeadzone').textContent = `${val}%`;
   cachedKeybinds.deadzone = parseInt(val);
-  if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.save_keybinds(cachedKeybinds);
-  }
+  _saveKeybindsDebounced();
 }
 
 function restorePadDefaults() {
@@ -1636,10 +1650,16 @@ function renderPkgList(pkgs) {
     const item = document.createElement('div');
     item.className = 'pkg-item';
     item.style.cssText = "display: flex; align-items: center; justify-content: space-between; background: rgba(0,0,0,0.2); padding: 10px 14px; border-radius: 8px; margin-bottom: 8px; border: 1px solid var(--border-subtle);";
-    item.innerHTML = `
-      <div style="font-size: 13px; font-weight: 600;">📦 ${pkg.name} (${pkg.size_mb} MB)</div>
-      <button class="btn-secondary" style="padding: 6px 14px; font-size: 11px;" onclick="installTargetPkg('${pkg.path.replace(/\\/g, '\\\\')}')">INSTALL</button>
-    `;
+    const info = document.createElement('div');
+    info.style.cssText = "font-size: 13px; font-weight: 600;";
+    info.textContent = `${pkg.name} (${pkg.size_mb} MB)`;
+    const btn = document.createElement('button');
+    btn.className = 'btn-secondary';
+    btn.style.cssText = "padding: 6px 14px; font-size: 11px;";
+    btn.textContent = 'INSTALL';
+    btn.addEventListener('click', () => installTargetPkg(pkg.path));
+    item.appendChild(info);
+    item.appendChild(btn);
     container.appendChild(item);
   });
 }
