@@ -19,8 +19,13 @@
 
 | Platform | Repository | Status |
 | :--- | :--- | :--- |
-| **Windows PC (x64)** | [ao-zero/Kamen-Rider-Memory-of-Heroes-PC](https://github.com/ao-zero/Kamen-Rider-Memory-of-Heroes-PC) *(This Repo)* | Ready (`v1.2.0`) |
-| **Android ARM64 (`nixport`)** | [ao-zero/Kamen-Rider-Memory-of-Heroes-Android](https://github.com/ao-zero/Kamen-Rider-Memory-of-Heroes-Android) | Companion Android Port |
+| **Windows PC (x64)** | [ao-zero/Kamen-Rider-Memory-of-Heroes-PC](https://github.com/ao-zero/Kamen-Rider-Memory-of-Heroes-PC) *(This Repo)* | Ready (`v1.3.3`) |
+| **Android ARM64 (Portingan PS4 / `nixport`)** | [ao-zero/Kamen-Rider-Memory-of-Heroes-Android](https://github.com/ao-zero/Kamen-Rider-Memory-of-Heroes-Android) | **Belum Jalan / Not Working Yet** *(Experimental WIP)* |
+
+> [!WARNING]
+> **Status Versi Android (Portingan PS4):** Versi Android (`Kamen-Rider-Memory-of-Heroes-Android`) saat ini **masih belum jalan / belum bisa dimainkan** dan masih dalam tahap eksperimen (*early WIP*). Untuk bermain dengan stabil saat ini, silakan gunakan **versi Windows PC (x64)** dari repository ini.
+>
+> *(English: The Android PS4 port is currently **not working / not playable yet** and remains in early experimental development. Please use the **Windows PC (x64)** edition from this repository to play.)*
 
 ---
 
@@ -117,7 +122,7 @@ Built specifically around the heroic trio:
 > **No Game Assets Included**: This repository and release packages contain **ONLY** the launcher and optimization runtime tools. You must provide your own legally dumped copy of the game.
 
 ### Step 1: Download the Launcher (or Build from Source)
-- **Ready-to-Run:** Download **`Kamen-Rider-Memory-of-Heroes-PC-Edition-v1.1.0.zip`** from the [Releases](https://github.com/ao-zero/kamen-rider-memory-of-heroes-pc/releases) tab and extract it to a folder of your choice.
+- **Ready-to-Run:** Download **`Kamen-Rider-Memory-of-Heroes-PC-Edition-v1.3.3.zip`** from the [Releases](https://github.com/ao-zero/kamen-rider-memory-of-heroes-pc/releases) tab and extract it to a folder of your choice.
 - **Build from Source (Open-Source):**
   ```powershell
   git clone https://github.com/ao-zero/Kamen-Rider-Memory-of-Heroes-PC.git
@@ -199,7 +204,7 @@ This repository is **100% open-source** (GPL-2.0-or-later) and publishes the com
 
 You can either build from source (`pip install -r requirements.txt` & `build.bat`) or download the pre-built portable ZIP from the [Releases](https://github.com/ao-zero/kamen-rider-memory-of-heroes-pc/releases) section:
 
-- **`Kamen-Rider-Memory-of-Heroes-PC-Edition-v1.2.0.zip`** - ready-to-run launcher + runtime.
+- **`Kamen-Rider-Memory-of-Heroes-PC-Edition-v1.3.3.zip`** - ready-to-run launcher + runtime.
 
 ---
 

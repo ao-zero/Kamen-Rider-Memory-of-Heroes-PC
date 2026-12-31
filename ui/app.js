@@ -1199,7 +1199,8 @@ const PAD_DISPLAY_PS = {
   pad_up: "D-PAD UP",
   pad_down: "D-PAD DOWN",
   pad_left: "D-PAD LEFT",
-  pad_right: "D-PAD RIGHT"
+  pad_right: "D-PAD RIGHT",
+  unmapped: "UNBOUND"
 };
 
 const PAD_DISPLAY_XBOX = {
@@ -1218,7 +1219,8 @@ const PAD_DISPLAY_XBOX = {
   pad_up: "D-PAD UP",
   pad_down: "D-PAD DOWN",
   pad_left: "D-PAD LEFT",
-  pad_right: "D-PAD RIGHT"
+  pad_right: "D-PAD RIGHT",
+  unmapped: "UNBOUND"
 };
 
 function formatPadToken(tok) {
@@ -1449,7 +1451,7 @@ function onDeadzoneChange(val) {
 function restorePadDefaults() {
   if (confirm("Restore default controller button mapping?")) {
     if (window.pywebview && window.pywebview.api) {
-      window.pywebview.api.reset_keybinds().then(binds => {
+      window.pywebview.api.reset_keybinds('pad').then(binds => {
         cachedKeybinds = binds;
         renderKeybindTables(binds);
       });
@@ -1460,7 +1462,7 @@ function restorePadDefaults() {
 function restoreKbmDefaults() {
   if (confirm("Restore default Keyboard & Mouse mapping?")) {
     if (window.pywebview && window.pywebview.api) {
-      window.pywebview.api.reset_keybinds().then(binds => {
+      window.pywebview.api.reset_keybinds('kbm').then(binds => {
         cachedKeybinds = binds;
         renderKeybindTables(binds);
       });
@@ -1469,7 +1471,7 @@ function restoreKbmDefaults() {
 }
 
 function clearBinding(key) {
-  cachedKeybinds[key] = '';
+  cachedKeybinds[key] = 'unmapped';
   if (window.pywebview && window.pywebview.api) {
     window.pywebview.api.save_keybinds(cachedKeybinds).then(() => renderKeybindTables(cachedKeybinds));
   }
@@ -1530,21 +1532,40 @@ function selectPadButton(btnId) {
 }
 
 // KBM Key Listener
+let activeKbmCleanup = null;
+
 function startKbmListen(actionKey, btn) {
+  if (activeKbmCleanup) {
+    activeKbmCleanup(true);
+    activeKbmCleanup = null;
+  }
+
   btn = btn || (typeof event !== 'undefined' && event ? event.target : null) || document.activeElement;
+  const origHtml = btn ? btn.innerHTML : '';
+  const origBg = btn ? btn.style.background : '';
+  const origColor = btn ? btn.style.color : '';
   if (btn) {
     btn.textContent = (I18N[currentLang] && I18N[currentLang].lbl_press_key) || "Press Key / Click...";
-    btn.style.background = "var(--accent)";
-    btn.style.color = "#0D1510";
+    btn.style.background = "var(--blue)";
+    btn.style.color = "#ffffff";
   }
 
   let finished = false;
-  function cleanup() {
+  let armTimer = null;
+  function cleanup(restoreBtn) {
     if (finished) return;
     finished = true;
+    if (armTimer) clearTimeout(armTimer);
     window.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('mousedown', onMouseDown, true);
+    if (restoreBtn && btn) {
+      btn.innerHTML = origHtml;
+      btn.style.background = origBg;
+      btn.style.color = origColor;
+    }
+    if (activeKbmCleanup === cleanup) activeKbmCleanup = null;
   }
+  activeKbmCleanup = cleanup;
 
   function commitKey(keyName) {
     cleanup();
@@ -1589,7 +1610,8 @@ function startKbmListen(actionKey, btn) {
     commitKey(btnName);
   }
 
-  setTimeout(() => {
+  armTimer = setTimeout(() => {
+    if (finished) return;
     window.addEventListener('keydown', onKeyDown, { once: true, capture: true });
     window.addEventListener('mousedown', onMouseDown, { once: true, capture: true });
   }, 100);

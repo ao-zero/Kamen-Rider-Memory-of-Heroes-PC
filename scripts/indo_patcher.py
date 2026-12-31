@@ -27,8 +27,11 @@ import os
 import re
 import shutil
 import struct
+import threading
 from pathlib import Path
 from typing import Callable, Optional
+
+_SYNC_LOCK = threading.Lock()
 
 TARGET_REL = Path("Media") / "sharedassets0.assets"
 TEXT_PATH_IDS = {
@@ -412,13 +415,29 @@ def sync_game_assets(
     """
     Unified idempotent asset builder for Media/sharedassets0.assets.
     Combines Indo Subtitle Patch (On/Off) + In-Game Button Prompts ('ps' or 'xbox')
-    from the single pristine vanilla backup.
+    from the single pristine vanilla backup. Serialized with _SYNC_LOCK.
     """
+    with _SYNC_LOCK:
+        return _sync_game_assets_locked(
+            game_dir, base_dir, patches_dir, indo_enabled, prompt_style, progress_cb, force
+        )
+
+
+def _sync_game_assets_locked(
+    game_dir: Path,
+    base_dir: Path,
+    patches_dir: Path,
+    indo_enabled: bool = False,
+    prompt_style: str = "ps",
+    progress_cb: Optional[Callable[[str], None]] = None,
+    force: bool = False,
+) -> dict:
     def log(msg: str):
         if progress_cb:
             progress_cb(msg)
 
     game_dir = Path(game_dir)
+    game_dir_norm = str(game_dir.resolve())
     base_dir = Path(base_dir)
     target_file = game_dir / TARGET_REL
     backup_dir = get_backup_dir(base_dir)
@@ -432,12 +451,13 @@ def sync_game_assets(
     if not target_file.is_file():
         return {"success": False, "applied": False, "prompt_style": "ps", "message": f"File game tidak ditemukan: {target_file}"}
 
-    # Fast-path: if patch_state already matches desired state and backup exists (or pure vanilla), skip I/O
+    # Fast-path: if patch_state already matches desired state and same game_dir, skip I/O
     if not force:
         if state_file.is_file():
             try:
                 st = json.loads(state_file.read_text(encoding="utf-8"))
-                if bool(st.get("applied", False)) == want_indo and st.get("prompt_style", "ps") == want_style:
+                same_dir = (st.get("game_dir", "") == game_dir_norm)
+                if same_dir and bool(st.get("applied", False)) == want_indo and st.get("prompt_style", "ps") == want_style:
                     return {
                         "success": True,
                         "applied": want_indo,
@@ -464,7 +484,10 @@ def sync_game_assets(
             shutil.copy2(backup_file, tmp_target)
             os.replace(tmp_target, target_file)
         if state_file.parent.is_dir():
-            state_file.write_text(json.dumps({"applied": False, "prompt_style": "ps"}, indent=2), encoding="utf-8")
+            state_file.write_text(
+                json.dumps({"applied": False, "prompt_style": "ps", "game_dir": game_dir_norm}, indent=2),
+                encoding="utf-8",
+            )
         return {
             "success": True,
             "applied": False,
@@ -510,6 +533,7 @@ def sync_game_assets(
         json.dumps({
             "applied": want_indo,
             "prompt_style": want_style,
+            "game_dir": game_dir_norm,
             "version": version,
             "replaced_count": replaced_count,
         }, indent=2),

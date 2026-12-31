@@ -151,16 +151,17 @@ def get_controllers_detailed() -> list:
     found = _detect_raw_hid_gamepads()
     has_xbox = any(c["type"] == "xbox" for c in found)
     has_ps = any(c["type"] == "ps" for c in found)
+    has_generic = any(c["type"] == "generic" for c in found)
 
-    # Check XInput (catches Xbox controllers & DS4Windows virtual XInput)
+    # Check XInput (catches Xbox controllers, 3rd-party XInput pads & DS4Windows virtual XInput)
     xinput, state_class = _get_xinput()
     if xinput and state_class:
         for idx in range(4):
             try:
                 state = state_class()
                 if xinput.XInputGetState(idx, ctypes.byref(state)) == 0:
-                    # If a physical Sony HID pad is already listed, avoid mislabeling DS4Windows clone first
-                    if not has_xbox and not has_ps:
+                    # Avoid duplicating DS4Windows virtual XInput when ONLY a Sony HID pad is connected
+                    if not has_xbox and (not has_ps or has_generic):
                         found.append({"name": f"Xbox / XInput Controller (Slot {idx + 1})", "type": "xbox"})
                         has_xbox = True
                     elif not has_xbox and idx > 0:

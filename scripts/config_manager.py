@@ -378,6 +378,9 @@ def save_keybinds(binds: dict):
         return v if v else default_val
 
     def get_pad_val(action, default_val):
+        raw_v = str(data.get(action, default_val)).strip().lower()
+        if raw_v == "unmapped":
+            return "unmapped"
         v = get_val(action, default_val)
         return PAD_TOKEN_FIX.get(v, v)
 

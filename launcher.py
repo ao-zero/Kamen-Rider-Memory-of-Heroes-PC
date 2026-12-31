@@ -282,6 +282,9 @@ class LauncherAPI:
         }
 
     def save_settings(self, settings):
+        prev_prompt = str(self.ini_data.get("controller_prompt_style", "auto")).strip().lower()
+        prev_indo = str(self.ini_data.get("indo_patch", "false")).strip().lower()
+        prev_dir = str(self.ini_data.get("game_dir", "")).strip()
         for k, v in settings.items():
             self.ini_data[k] = str(v)
         save_launcher_config(self.ini_data)
@@ -310,9 +313,13 @@ class LauncherAPI:
             discord_rpc=rpc_enabled,
         )
 
-        # Sync in-game button prompts (PS vs Xbox) & Indo patch state if game dump is present
-        if (self.game_dir / "Media" / "sharedassets0.assets").is_file():
-            want_indo = (str(self.ini_data.get("indo_patch", "false")).lower() == "true")
+        # Only re-sync sharedassets0.assets when prompt style, Indo patch, or game_dir changed
+        cur_prompt = str(self.ini_data.get("controller_prompt_style", "auto")).strip().lower()
+        cur_indo = str(self.ini_data.get("indo_patch", "false")).strip().lower()
+        cur_dir = str(self.ini_data.get("game_dir", "")).strip()
+        assets_changed = (cur_prompt != prev_prompt) or (cur_indo != prev_indo) or (cur_dir != prev_dir)
+        if assets_changed and (self.game_dir / "Media" / "sharedassets0.assets").is_file():
+            want_indo = (cur_indo == "true")
             eff_style = self._resolve_active_prompt_style()
             threading.Thread(
                 target=indo_patcher.sync_game_assets,
@@ -544,7 +551,21 @@ class LauncherAPI:
         save_keybinds(binds)
         return "Keybinds saved successfully!"
 
-    def reset_keybinds(self):
+    def reset_keybinds(self, scope="all"):
+        if scope == "pad":
+            merged = load_keybinds()
+            for k, v in DEFAULT_KEYBINDS.items():
+                if k.startswith("pad_") or k == "deadzone":
+                    merged[k] = v
+            save_keybinds(merged)
+            return merged
+        if scope == "kbm":
+            merged = load_keybinds()
+            for k, v in DEFAULT_KEYBINDS.items():
+                if not k.startswith("pad_") and k != "deadzone":
+                    merged[k] = v
+            save_keybinds(merged)
+            return merged
         save_keybinds(DEFAULT_KEYBINDS)
         return DEFAULT_KEYBINDS
 
