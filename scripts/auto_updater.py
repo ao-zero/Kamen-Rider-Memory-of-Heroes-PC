@@ -131,7 +131,16 @@ timeout /t 1 /nobreak >nul
 
 :docopy
 echo Copying updated launcher files (preserving CUSA17374, saves, and launcher.ini)...
-copy /Y "{src_root}\\{exe_name}" "{base_dir}\\{exe_name}" >nul
+set /a copytries=0
+:copyexe
+copy /Y "{src_root}\\{exe_name}" "{base_dir}\\{exe_name}" >nul 2>&1
+if not %errorlevel%==0 (
+    set /a copytries+=1
+    if %copytries% LSS 10 (
+        timeout /t 1 /nobreak >nul
+        goto copyexe
+    )
+)
 if exist "{src_root}\\ui" xcopy /E /I /Y "{src_root}\\ui" "{base_dir}\\ui" >nul
 if exist "{src_root}\\scripts" xcopy /E /I /Y "{src_root}\\scripts" "{base_dir}\\scripts" >nul
 if exist "{src_root}\\patches" xcopy /E /I /Y "{src_root}\\patches" "{base_dir}\\patches" >nul

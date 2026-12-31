@@ -1026,6 +1026,7 @@ function filterTrophies(type, btn) {
 // ==========================================================================
 let latestUpdateMeta = null;
 let autoUpdateRunning = false;
+let startupUpdatePrompted = false;
 
 function checkForUpdates(silent) {
   const status = document.getElementById('updateStatusText');
@@ -1049,6 +1050,17 @@ function checkForUpdates(silent) {
         if (bBtn) bBtn.style.display = res.download_url ? 'inline-flex' : 'none';
         if (banner) banner.classList.add('show');
         if (!silent) showToast(`Update available: ${res.latest}! Check Overview banner to install.`, 'ok');
+
+        // Ask user automatically once when a downloadable launcher update is detected
+        if (res.download_url && !autoUpdateRunning && (!silent || !startupUpdatePrompted)) {
+          startupUpdatePrompted = true;
+          const promptMsg = currentLang === 'id'
+            ? `Update launcher ${res.latest}${sz} tersedia!\n(Versi terpasang: ${res.current})\n\nPerbarui launcher secara otomatis sekarang?\nFile game (CUSA17374), save, dan launcher.ini tetap aman.`
+            : `Launcher update ${res.latest}${sz} is available!\n(Installed: ${res.current})\n\nDownload and install automatically now?\nYour CUSA17374 game files, saves, and launcher.ini stay untouched.`;
+          if (confirm(promptMsg)) {
+            startAutoUpdate(true);
+          }
+        }
       }
     }).catch(() => {
       if (status) status.textContent = '● Could not reach update server.';
@@ -1061,9 +1073,9 @@ function openUpdateReleasePage() {
   openExternal(url);
 }
 
-function startAutoUpdate() {
+function startAutoUpdate(skipConfirm) {
   if (autoUpdateRunning || !latestUpdateMeta || !latestUpdateMeta.download_url) return;
-  if (!confirm(`Download and install ${latestUpdateMeta.latest} now?\n\nThe launcher will restart automatically. Your CUSA17374 game dump, saves, and launcher.ini will NOT be modified.`)) {
+  if (!skipConfirm && !confirm(`Download and install ${latestUpdateMeta.latest} now?\n\nThe launcher will restart automatically. Your CUSA17374 game dump, saves, and launcher.ini will NOT be modified.`)) {
     return;
   }
   autoUpdateRunning = true;
